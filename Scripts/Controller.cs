@@ -857,7 +857,6 @@ namespace CentauriCore.Blackjack
 
                 if (newTotal >= 21 || BlackjackRulesEngine.IsFiveCardCharlie(updated, 0, newCount, rules))
                 {
-                    if (newTotal > 21 && AudioController != null) AudioController.PlayBust();
                     SeatHandFlags[hSlot] |= HAND_FLAG_STOOD;
                     AdvanceSeatHandOrFinish(seat, rules);
                 }
@@ -885,13 +884,7 @@ namespace CentauriCore.Blackjack
                 int card = Deck.DrawNextCard();
                 AddCardToSeatHand(seat, h, card);
 
-                int[] updated = GetSeatCardsCopy(seat, h);
-                int newCount = SeatHandCardCounts[hSlot];
-                if (BlackjackRulesEngine.IsBust(updated, 0, newCount) && AudioController != null)
-                {
-                    AudioController.PlayBust();
-                }
-                else if (AudioController != null)
+                if (AudioController != null)
                 {
                     AudioController.PlayDrawCard();
                 }

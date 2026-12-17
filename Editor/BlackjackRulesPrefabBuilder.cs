@@ -397,9 +397,9 @@ namespace CentauriCore.Blackjack
                     Object.DestroyImmediate(existingCanvas.gameObject);
                 }
 
-                GameObject canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 740f), 0.001f);
-                canvasGo.transform.localPosition = new Vector3(1.22f, 1.28f, -0.95f);
-                canvasGo.transform.localRotation = Quaternion.Euler(6f, 162f, 0f);
+                GameObject canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 740f), 0.0017f);
+                canvasGo.transform.localPosition = new Vector3(2.45f, 1.55f, -0.15f);
+                canvasGo.transform.localRotation = Quaternion.Euler(0f, 132f, 0f);
 
                 GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(960f, 740f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
 
@@ -498,8 +498,8 @@ namespace CentauriCore.Blackjack
                 }
 
                 GameObject countCanvasGo = CreateWorldCanvas("CountIndicatorCanvas", root.transform, new Vector2(360f, 250f), 0.001f);
-                countCanvasGo.transform.localPosition = new Vector3(-1.35f, 1.28f, -0.95f);
-                countCanvasGo.transform.localRotation = Quaternion.Euler(6f, 198f, 0f);
+                countCanvasGo.transform.localPosition = new Vector3(-1.25f, 1.16f, -0.15f);
+                countCanvasGo.transform.localRotation = Quaternion.Euler(14f, 205f, 0f);
 
                 GameObject countPanel = CreatePanel("Panel", countCanvasGo.transform, new Vector2(360f, 250f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
                 CountIndicatorUI countUI = countCanvasGo.AddUdonSharpComponent<CountIndicatorUI>();

@@ -70,6 +70,11 @@ namespace CentauriCore.Blackjack
         private bool _settledThisRound = false;
         private int _turnVisualGen = 0;
         private int _hiddenTurnTargetGen = 0;
+        private int _bustVisualGen = 0;
+        private int _bustVisualTargetGen = 0;
+        private int _bustedHandsMask = 0;
+        private bool _pendingBustVisual = false;
+        private bool _pendingBustAudio = false;
         private int _lastBaseBetHalfChips = 0;
         private float _lastActionTime = -10f;
         private const float ACTION_DEBOUNCE_SECONDS = 0.25f;
@@ -266,14 +271,47 @@ namespace CentauriCore.Blackjack
                 {
                     PlayerUI.StartGame();
                 }
+            }
 
-                if (activeHands >= 1)
+            if (activeHands >= 1)
+            {
+                bool anyNewBust = false;
+                bool newH0Bust = false;
+                for (int h = 0; h < activeHands; h++)
                 {
-                    int[] h0Cards = BlackjackController.GetSeatCardsCopy(PlayerNum, 0);
-                    int h0Count = BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
-                    if (BlackjackRulesEngine.IsBust(h0Cards, 0, h0Count))
+                    int bit = 1 << h;
+                    if ((_bustedHandsMask & bit) == 0)
                     {
-                        PlayerUI.NormalBust();
+                        int[] cardsH = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+                        int countH = BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + h];
+                        if (BlackjackRulesEngine.IsBust(cardsH, 0, countH))
+                        {
+                            _bustedHandsMask |= bit;
+                            anyNewBust = true;
+                            if (h == 0) newH0Bust = true;
+                        }
+                    }
+                }
+
+                if (anyNewBust)
+                {
+                    if (ActionUI != null && ActionUI.IsBlinking())
+                    {
+                        _bustVisualTargetGen = _bustVisualGen;
+                        if (newH0Bust) _pendingBustVisual = true;
+                        if (isOwner) _pendingBustAudio = true;
+                        SendCustomEventDelayedSeconds(nameof(_DelayedShowBust), 1.05f);
+                    }
+                    else
+                    {
+                        if (newH0Bust && PlayerUI != null)
+                        {
+                            PlayerUI.NormalBust();
+                        }
+                        if (isOwner && BlackjackController.AudioController != null)
+                        {
+                            BlackjackController.AudioController.PlayBust();
+                        }
                     }
                 }
             }
@@ -625,6 +663,21 @@ namespace CentauriCore.Blackjack
             }
         }
 
+        public void _DelayedShowBust()
+        {
+            if (_bustVisualGen != _bustVisualTargetGen) return;
+            if (_pendingBustVisual && PlayerUI != null)
+            {
+                _pendingBustVisual = false;
+                PlayerUI.NormalBust();
+            }
+            if (_pendingBustAudio && isOwner && BlackjackController != null && BlackjackController.AudioController != null)
+            {
+                _pendingBustAudio = false;
+                BlackjackController.AudioController.PlayBust();
+            }
+        }
+
         #endregion
 
         #region Player Actions (Hit, Stand, Double, Split, Surrender, Insurance)
@@ -862,6 +915,10 @@ namespace CentauriCore.Blackjack
             Debug.Log($"Resetting Player {PlayerNum}");
             bool localOwns = isOwner || (ImInThis && Networking.IsOwner(gameObject));
             _turnVisualGen++;
+            _bustVisualGen++;
+            _bustedHandsMask = 0;
+            _pendingBustVisual = false;
+            _pendingBustAudio = false;
             _lastActionTime = -10f;
             HasSplit = false;
             CanSplit = false;
@@ -934,6 +991,7 @@ namespace CentauriCore.Blackjack
 
             int originalBet = BlackjackController.SeatHandBetsHalfChips[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
             int totalNetHalfChips = 0;
+            bool allHandsBusted = true;
 
             for (int h = 0; h < activeHands; h++)
             {
@@ -946,6 +1004,8 @@ namespace CentauriCore.Blackjack
                 bool isFromSplit = (flags & Controller.HAND_FLAG_FROM_SPLIT) != 0;
                 bool isDoubled = (flags & Controller.HAND_FLAG_DOUBLED) != 0;
                 bool isSurrendered = (flags & Controller.HAND_FLAG_SURRENDERED) != 0;
+                bool handBusted = BlackjackRulesEngine.IsBust(pCards, 0, pCount);
+                if (!handBusted) allHandsBusted = false;
 
                 int outcome = BlackjackRulesEngine.GetHandOutcome(
                     pCards, 0, pCount, isFromSplit, isSurrendered, dealerCards, dealerCardCount, rules);
@@ -956,7 +1016,7 @@ namespace CentauriCore.Blackjack
 
                 totalNetHalfChips += handDelta;
 
-                // Visual outcome for Hand 0 and Hand 1
+                // Visual outcome for Hand 0 and Hand 1 (skip redundant Lose after Bust)
                 if (h == 0 && PlayerUI != null)
                 {
                     if (outcome == BlackjackRulesEngine.OUTCOME_WIN ||
@@ -970,7 +1030,7 @@ namespace CentauriCore.Blackjack
                     {
                         PlayerUI.SetDraw();
                     }
-                    else
+                    else if (!handBusted)
                     {
                         PlayerUI.SetLose();
                     }
@@ -988,7 +1048,7 @@ namespace CentauriCore.Blackjack
                     {
                         PlayerUI.SplitDraw();
                     }
-                    else
+                    else if (!handBusted)
                     {
                         PlayerUI.SplitLose();
                     }
@@ -1008,7 +1068,7 @@ namespace CentauriCore.Blackjack
                 {
                     if (totalNetHalfChips > 0) BlackjackController.AudioController.PlayWinMatch();
                     else if (totalNetHalfChips == 0) BlackjackController.AudioController.PlayDrawMatch();
-                    else BlackjackController.AudioController.PlayLoseMatch();
+                    else if (!allHandsBusted) BlackjackController.AudioController.PlayLoseMatch();
                 }
 
                 if (BlackjackController.UsingChips && ChipController != null)
@@ -1026,6 +1086,11 @@ namespace CentauriCore.Blackjack
         {
             Debug.Log($"Resetting Player {PlayerNum}");
             bool localOwns = isOwner || (ImInThis && Networking.IsOwner(gameObject));
+            _turnVisualGen++;
+            _bustVisualGen++;
+            _bustedHandsMask = 0;
+            _pendingBustVisual = false;
+            _pendingBustAudio = false;
             HasSplit = false;
             CanSplit = false;
             _settledThisRound = false;
