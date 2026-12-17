@@ -69,6 +69,9 @@ namespace CentauriCore.Blackjack
         [Header("Visibility Toggle (Local)")]
         public GameObject PanelContentRoot;
         public TextMeshProUGUI ToggleButtonLabel;
+        public CanvasGroup ToggleButtonCanvasGroup;
+
+        private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
         // Strictly local to each player; default ON.
         private bool _visible = true;
@@ -111,6 +114,35 @@ namespace CentauriCore.Blackjack
             if (ToggleButtonLabel != null)
             {
                 ToggleButtonLabel.text = _visible ? "HIDE RULES PANEL" : "SHOW RULES PANEL";
+            }
+            ApplyToggleButtonAlpha(_visible);
+        }
+
+        private void ApplyToggleButtonAlpha(bool isShown)
+        {
+            float alpha = isShown ? 1f : HIDDEN_TOGGLE_ALPHA;
+            if (ToggleButtonCanvasGroup != null)
+            {
+                ToggleButtonCanvasGroup.alpha = alpha;
+                return;
+            }
+            if (ToggleButtonLabel != null)
+            {
+                Color tc = ToggleButtonLabel.color;
+                tc.a = alpha;
+                ToggleButtonLabel.color = tc;
+
+                Transform parent = ToggleButtonLabel.transform.parent;
+                if (parent != null)
+                {
+                    Image bg = parent.GetComponent<Image>();
+                    if (bg != null)
+                    {
+                        Color bc = bg.color;
+                        bc.a = alpha;
+                        bg.color = bc;
+                    }
+                }
             }
         }
 

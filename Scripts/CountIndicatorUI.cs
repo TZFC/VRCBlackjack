@@ -1,6 +1,7 @@
 using TMPro;
 using UdonSharp;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace CentauriCore.Blackjack
 {
@@ -14,6 +15,9 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI RunningCountLabel;
         public TextMeshProUGUI TrueCountLabel;
         public TextMeshProUGUI ToggleButtonLabel;
+        public CanvasGroup ToggleButtonCanvasGroup;
+
+        private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
         // Strictly local to each player.
         private bool _showCounts = true;
@@ -107,6 +111,36 @@ namespace CentauriCore.Blackjack
                 if (ToggleButtonLabel != null)
                 {
                     ToggleButtonLabel.text = "SHOW COUNTS";
+                }
+            }
+
+            ApplyToggleButtonAlpha(_showCounts);
+        }
+
+        private void ApplyToggleButtonAlpha(bool isShown)
+        {
+            float alpha = isShown ? 1f : HIDDEN_TOGGLE_ALPHA;
+            if (ToggleButtonCanvasGroup != null)
+            {
+                ToggleButtonCanvasGroup.alpha = alpha;
+                return;
+            }
+            if (ToggleButtonLabel != null)
+            {
+                Color tc = ToggleButtonLabel.color;
+                tc.a = alpha;
+                ToggleButtonLabel.color = tc;
+
+                Transform parent = ToggleButtonLabel.transform.parent;
+                if (parent != null)
+                {
+                    Image bg = parent.GetComponent<Image>();
+                    if (bg != null)
+                    {
+                        Color bc = bg.color;
+                        bc.a = alpha;
+                        bg.color = bc;
+                    }
                 }
             }
         }

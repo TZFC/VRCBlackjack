@@ -14,6 +14,7 @@ namespace CentauriCore.Blackjack
         [Header("UI Hierarchy")]
         public GameObject WallContentRoot;
         public TextMeshProUGUI ToggleButtonLabel;
+        public CanvasGroup ToggleButtonCanvasGroup;
         public TextMeshProUGUI HeaderInfoLabel;
 
         // Row-major flattened arrays of length 290:
@@ -28,6 +29,7 @@ namespace CentauriCore.Blackjack
         private const int SOFT_ROWS = 8;
         private const int PAIR_ROWS = 10;
         private const int TOTAL_CELLS = (HARD_ROWS + SOFT_ROWS + PAIR_ROWS) * COLS;
+        private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
         // Strictly local to each player; default ON.
         private bool _visible = true;
@@ -71,6 +73,35 @@ namespace CentauriCore.Blackjack
             if (ToggleButtonLabel != null)
             {
                 ToggleButtonLabel.text = _visible ? "HIDE STRATEGY CHART" : "SHOW STRATEGY CHART";
+            }
+            ApplyToggleButtonAlpha(_visible);
+        }
+
+        private void ApplyToggleButtonAlpha(bool isShown)
+        {
+            float alpha = isShown ? 1f : HIDDEN_TOGGLE_ALPHA;
+            if (ToggleButtonCanvasGroup != null)
+            {
+                ToggleButtonCanvasGroup.alpha = alpha;
+                return;
+            }
+            if (ToggleButtonLabel != null)
+            {
+                Color tc = ToggleButtonLabel.color;
+                tc.a = alpha;
+                ToggleButtonLabel.color = tc;
+
+                Transform parent = ToggleButtonLabel.transform.parent;
+                if (parent != null)
+                {
+                    Image bg = parent.GetComponent<Image>();
+                    if (bg != null)
+                    {
+                        Color bc = bg.color;
+                        bc.a = alpha;
+                        bg.color = bc;
+                    }
+                }
             }
         }
 

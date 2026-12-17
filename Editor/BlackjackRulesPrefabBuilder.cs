@@ -432,6 +432,7 @@ namespace CentauriCore.Blackjack
                 Button toggleRulesBtn = CreateUdonButton("ToggleRulesPanelBtn", canvasGo.transform, font, "HIDE RULES PANEL", 20,
                     new Vector2(0f, -372f), new Vector2(320f, 54f), new Color(0.20f, 0.46f, 0.70f), rulesPanelUdon, nameof(RulesPanelUI._ToggleVisibility));
                 rulesUI.ToggleButtonLabel = toggleRulesBtn.GetComponentInChildren<TextMeshProUGUI>();
+                rulesUI.ToggleButtonCanvasGroup = AddToggleCanvasGroup(toggleRulesBtn.gameObject);
 
                 UdonBehaviour rulesUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(rulesManager);
                 List<Button> ruleButtons = new List<Button>();
@@ -546,6 +547,7 @@ namespace CentauriCore.Blackjack
                 Button toggleCountsBtn = CreateUdonButton("ToggleCountsBtn", countPanel.transform, font, "HIDE COUNTS", 18,
                     new Vector2(0f, -88f), new Vector2(240f, 44f), new Color(0.20f, 0.46f, 0.70f), countUdon, nameof(CountIndicatorUI._ToggleShowCounts));
                 countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
+                countUI.ToggleButtonCanvasGroup = AddToggleCanvasGroup(toggleCountsBtn.gameObject);
                 SetLayerRecursively(countCanvasGo, UI_LAYER);
 
                 BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
@@ -843,6 +845,7 @@ namespace CentauriCore.Blackjack
             Button toggleBtn = CreateUdonButton("ToggleStrategyWallBtn", wallCanvasGo.transform, font, "HIDE STRATEGY CHART", 22,
                 new Vector2(0f, -640f), new Vector2(380f, 56f), new Color(0.20f, 0.46f, 0.70f), wallUdon, nameof(StrategyWallUI._ToggleVisibility));
             wallUI.ToggleButtonLabel = toggleBtn.GetComponentInChildren<TextMeshProUGUI>();
+            wallUI.ToggleButtonCanvasGroup = AddToggleCanvasGroup(toggleBtn.gameObject);
 
             GameObject wallContent = new GameObject("WallContentRoot");
             wallContent.transform.SetParent(wallCanvasGo.transform, false);
@@ -988,6 +991,17 @@ namespace CentauriCore.Blackjack
             {
                 SetLayerRecursively(t.GetChild(i).gameObject, layer);
             }
+        }
+
+        private static CanvasGroup AddToggleCanvasGroup(GameObject go)
+        {
+            if (go == null) return null;
+            CanvasGroup cg = go.GetComponent<CanvasGroup>();
+            if (cg == null) cg = go.AddComponent<CanvasGroup>();
+            cg.alpha = 1f;
+            cg.interactable = true;
+            cg.blocksRaycasts = true;
+            return cg;
         }
 
         private static void BuildLegendBadge(Transform parent, TMP_FontAsset font, string label, Vector2 pos, int cellCode)
