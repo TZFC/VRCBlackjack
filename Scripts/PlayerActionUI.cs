@@ -84,6 +84,8 @@ namespace CentauriCore.Blackjack
             {
                 if (PreTurnRoot != null) PreTurnRoot.SetActive(false);
                 if (CutDeckRoot != null) CutDeckRoot.SetActive(false);
+                if (SurrenderButton != null) SurrenderButton.gameObject.SetActive(false);
+                if (EarlySurrenderButton != null) EarlySurrenderButton.gameObject.SetActive(false);
                 return;
             }
 
@@ -120,9 +122,9 @@ namespace CentauriCore.Blackjack
 
             if (SurrenderButton != null)
             {
-                bool allowLateSurr = ctrl.GetActiveRules()[BlackjackRuleConfig.RULE_SURRENDER] == BlackjackRuleConfig.SURRENDER_LATE;
-                SurrenderButton.gameObject.SetActive(isPlayerTurn && allowLateSurr);
-                SurrenderButton.interactable = canSurr;
+                bool showLateSurr = isPlayerTurn && canSurr;
+                SurrenderButton.gameObject.SetActive(showLateSurr);
+                SurrenderButton.interactable = showLateSurr;
             }
 
             if (PreTurnRoot != null)
