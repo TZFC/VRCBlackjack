@@ -229,8 +229,10 @@ namespace CentauriCore.Blackjack
             {
                 for (int h = 0; h < BlackjackRulesEngine.MAX_HANDS; h++)
                 {
-                    int countH = h < activeHands ? BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + h] : 0;
-                    NormalDeck.SyncVisualForHand(h, activeHands, BlackjackController.SeatHandCards, PlayerNum * 44 + h * 11, countH, curHand == h && myTurn);
+                    int slotH = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+                    int countH = h < activeHands ? BlackjackController.SeatHandCardCounts[slotH] : 0;
+                    bool isDoubledH = h < activeHands && (BlackjackController.SeatHandFlags[slotH] & Controller.HAND_FLAG_DOUBLED) != 0;
+                    NormalDeck.SyncVisualForHand(h, activeHands, BlackjackController.SeatHandCards, PlayerNum * 44 + h * 11, countH, curHand == h && myTurn, isDoubledH);
                 }
 
                 if (activeHands > 1)

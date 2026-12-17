@@ -73,14 +73,15 @@ namespace CentauriCore.Blackjack
         /// </summary>
         public void SyncVisualForSlot(int visualSlot, int[] flatCards, int handOffset, int cardCount, bool isActiveHand)
         {
-            SyncVisualForHand(visualSlot, 1, flatCards, handOffset, cardCount, isActiveHand);
+            SyncVisualForHand(visualSlot, 1, flatCards, handOffset, cardCount, isActiveHand, false);
         }
 
         /// <summary>
         /// Renders up to 4 hands cleanly side-by-side without overlapping. When totalActiveHands >= 2,
         /// all hands fan horizontally relative to the card layout root and the active hand slides slightly forward.
+        /// When a hand is doubled, its final drawn card is laid sideways (rotated 90 degrees).
         /// </summary>
-        public void SyncVisualForHand(int visualSlot, int totalActiveHands, int[] flatCards, int handOffset, int cardCount, bool isActiveHand)
+        public void SyncVisualForHand(int visualSlot, int totalActiveHands, int[] flatCards, int handOffset, int cardCount, bool isActiveHand, bool isDoubled)
         {
             EnsureInitialized();
             if (visualSlot < 0 || visualSlot >= MAX_SLOTS_PER_DECK) return;
@@ -134,6 +135,8 @@ namespace CentauriCore.Blackjack
                 if (_spawnedCards[slotIdx] != null && c < DeckPositions.Length && DeckPositions[c] != null)
                 {
                     Transform card = _spawnedCards[slotIdx].transform;
+                    bool isDoubleCard = isDoubled && c == cardCount - 1 && c >= 2;
+                    Quaternion desiredRot = isDoubleCard ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
                     if (totalActiveHands <= 1)
                     {
                         Transform anchor = DeckPositions[c];
@@ -141,8 +144,8 @@ namespace CentauriCore.Blackjack
                         {
                             card.SetParent(anchor, false);
                         }
-                        card.localPosition = Vector3.zero;
-                        card.localRotation = Quaternion.identity;
+                        card.localPosition = isDoubleCard ? new Vector3(-0.015f, 0.002f, -0.015f) : Vector3.zero;
+                        card.localRotation = desiredRot;
                     }
                     else
                     {
@@ -155,8 +158,13 @@ namespace CentauriCore.Blackjack
                         float cardX = handCenterX - c * 0.018f;
                         float cardY = (isActiveHand ? 0.004f : 0f) + c * 0.0012f;
                         float cardZ = (isActiveHand ? 0.032f : 0f) - c * 0.026f;
+                        if (isDoubleCard)
+                        {
+                            cardY += 0.002f;
+                            cardZ -= 0.015f;
+                        }
                         card.localPosition = new Vector3(cardX, cardY, cardZ);
-                        card.localRotation = Quaternion.identity;
+                        card.localRotation = desiredRot;
                     }
                 }
             }
