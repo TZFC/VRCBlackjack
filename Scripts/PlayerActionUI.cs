@@ -59,7 +59,7 @@ namespace CentauriCore.Blackjack
             if (PlayerController == null || PlayerController.BlackjackController == null) return;
 
             Controller ctrl = PlayerController.BlackjackController;
-            bool showPanel = Running && PlayerController.isOwner && ctrl.localGameActive;
+            bool showPanel = (Running || PlayerController.Running) && PlayerController.isOwner && ctrl.localGameActive;
             if (PanelRoot != null)
             {
                 PanelRoot.SetActive(showPanel);

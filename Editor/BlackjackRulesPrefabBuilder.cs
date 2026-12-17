@@ -121,11 +121,11 @@ namespace CentauriCore.Blackjack
                     Object.DestroyImmediate(existingCanvas.gameObject);
                 }
 
-                GameObject canvasGo = CreateWorldCanvas("PlayerActionCanvas", root.transform, new Vector2(540f, 220f), 0.0008f);
-                canvasGo.transform.localPosition = new Vector3(0f, 1.02f, -0.45f);
-                canvasGo.transform.localRotation = Quaternion.Euler(25f, 0f, 0f);
+                GameObject canvasGo = CreateWorldCanvas("PlayerActionCanvas", root.transform, new Vector2(580f, 190f), 0.00055f);
+                canvasGo.transform.localPosition = new Vector3(0f, 0.89f, 1.02f);
+                canvasGo.transform.localRotation = Quaternion.Euler(55f, 180f, 0f);
 
-                GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(540f, 220f), new Color(0.08f, 0.14f, 0.10f, 0.92f));
+                GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(580f, 190f), new Color(0.08f, 0.14f, 0.10f, 0.92f));
 
                 PlayerActionUI actionUI = canvasGo.AddUdonSharpComponent<PlayerActionUI>();
                 actionUI.PlayerController = player;
@@ -134,27 +134,27 @@ namespace CentauriCore.Blackjack
 
                 UdonBehaviour playerUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(player);
 
-                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", panel.transform, font, "", 24, FontStyles.Bold, TextAlignmentOptions.Center,
-                    new Vector2(0f, 78f), new Vector2(500f, 34f), new Color(1f, 0.88f, 0.45f));
+                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", panel.transform, font, "", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, 68f), new Vector2(540f, 30f), new Color(1f, 0.88f, 0.45f));
 
-                actionUI.HandsSummaryLabel = CreateText("HandsSummary", panel.transform, font, "", 20, FontStyles.Normal, TextAlignmentOptions.Center,
-                    new Vector2(0f, 44f), new Vector2(500f, 30f), Color.white);
+                actionUI.HandsSummaryLabel = CreateText("HandsSummary", panel.transform, font, "", 18, FontStyles.Normal, TextAlignmentOptions.Center,
+                    new Vector2(0f, 38f), new Vector2(540f, 26f), Color.white);
 
-                actionUI.DoubleButton = CreateUdonButton("DoubleBtn", panel.transform, font, "DOUBLE", 20,
-                    new Vector2(-145f, -15f), new Vector2(180f, 52f), new Color(0.18f, 0.45f, 0.72f), playerUdon, nameof(Player.DoubleDown));
+                actionUI.DoubleButton = CreateUdonButton("DoubleBtn", panel.transform, font, "DOUBLE", 19,
+                    new Vector2(-135f, -8f), new Vector2(210f, 46f), new Color(0.18f, 0.45f, 0.72f), playerUdon, nameof(Player.DoubleDown));
 
-                actionUI.SurrenderButton = CreateUdonButton("SurrenderBtn", panel.transform, font, "SURRENDER", 20,
-                    new Vector2(145f, -15f), new Vector2(180f, 52f), new Color(0.62f, 0.24f, 0.24f), playerUdon, nameof(Player.Surrender));
+                actionUI.SurrenderButton = CreateUdonButton("SurrenderBtn", panel.transform, font, "SURRENDER", 19,
+                    new Vector2(135f, -8f), new Vector2(210f, 46f), new Color(0.62f, 0.24f, 0.24f), playerUdon, nameof(Player.Surrender));
 
                 actionUI.DeclineEarlySurrenderButton = CreateUdonButton("DeclineEarlySurrBtn", panel.transform, font, "PLAY HAND", 18,
-                    new Vector2(-145f, -15f), new Vector2(180f, 52f), new Color(0.22f, 0.55f, 0.30f), playerUdon, nameof(Player.DeclineEarlySurrender));
+                    new Vector2(-135f, -8f), new Vector2(210f, 46f), new Color(0.22f, 0.55f, 0.30f), playerUdon, nameof(Player.DeclineEarlySurrender));
 
                 actionUI.InsuranceYesButton = CreateUdonButton("InsuranceYesBtn", panel.transform, font, "INSURANCE", 18,
-                    new Vector2(-145f, -75f), new Vector2(180f, 46f), new Color(0.68f, 0.50f, 0.14f), playerUdon, nameof(Player.TakeInsurance));
+                    new Vector2(-135f, -62f), new Vector2(210f, 42f), new Color(0.68f, 0.50f, 0.14f), playerUdon, nameof(Player.TakeInsurance));
                 actionUI.InsuranceYesLabel = actionUI.InsuranceYesButton.GetComponentInChildren<TextMeshProUGUI>();
 
                 actionUI.InsuranceNoButton = CreateUdonButton("InsuranceNoBtn", panel.transform, font, "NO INSURANCE", 18,
-                    new Vector2(145f, -75f), new Vector2(180f, 46f), new Color(0.32f, 0.32f, 0.35f), playerUdon, nameof(Player.DeclineInsurance));
+                    new Vector2(135f, -62f), new Vector2(210f, 42f), new Color(0.32f, 0.32f, 0.35f), playerUdon, nameof(Player.DeclineInsurance));
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             }
@@ -204,8 +204,8 @@ namespace CentauriCore.Blackjack
                 }
 
                 GameObject canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 740f), 0.001f);
-                canvasGo.transform.localPosition = new Vector3(1.18f, 1.25f, -0.30f);
-                canvasGo.transform.localRotation = Quaternion.Euler(10f, -28f, 0f);
+                canvasGo.transform.localPosition = new Vector3(1.22f, 1.28f, -0.95f);
+                canvasGo.transform.localRotation = Quaternion.Euler(6f, 162f, 0f);
 
                 GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(960f, 740f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
 
@@ -315,6 +315,7 @@ namespace CentauriCore.Blackjack
 
             Canvas canvas = go.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
+            canvas.additionalShaderChannels = AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.Normal | AdditionalCanvasShaderChannels.Tangent;
 
             go.AddComponent<CanvasScaler>();
             go.AddComponent<GraphicRaycaster>();
