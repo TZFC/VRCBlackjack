@@ -97,6 +97,9 @@ namespace CentauriCore.Blackjack
         private int[] _seatProcessedSeq = new int[MAX_SEATS];
         private VRCPlayerApi _localPlayer;
         private bool justReset = false;
+        private int _dealerTurnDelayGen = 0;
+        private int _pendingDealerTurnGen = 0;
+        private bool _waitingForDealerTurnDelay = false;
 
         private void Start()
         {
@@ -253,6 +256,8 @@ namespace CentauriCore.Blackjack
 
         public void StartMatch()
         {
+            _dealerTurnDelayGen++;
+            _waitingForDealerTurnDelay = false;
             if (AudioController != null) AudioController.PlayStartMatch();
 
             if (!Networking.IsOwner(gameObject))
@@ -659,6 +664,7 @@ namespace CentauriCore.Blackjack
         public void GameActiveRefresh()
         {
             if (!Networking.IsOwner(gameObject) || !GameActive || RoundPhase != PHASE_PLAYER_TURNS) return;
+            if (_waitingForDealerTurnDelay) return;
 
             PollRemotePlayerActions();
 
@@ -686,6 +692,19 @@ namespace CentauriCore.Blackjack
                 return;
             }
 
+            // Pause briefly after the final player stands so their 1.0s strategy blink is clearly visible before dealer play starts.
+            _waitingForDealerTurnDelay = true;
+            _dealerTurnDelayGen++;
+            _pendingDealerTurnGen = _dealerTurnDelayGen;
+            SendCustomEventDelayedSeconds(nameof(_BeginDelayedDealerTurn), 1.15f);
+        }
+
+        public void _BeginDelayedDealerTurn()
+        {
+            if (!Networking.IsOwner(gameObject) || !GameActive) return;
+            if (!_waitingForDealerTurnDelay || _dealerTurnDelayGen != _pendingDealerTurnGen) return;
+
+            _waitingForDealerTurnDelay = false;
             RoundPhase = PHASE_DEALER_TURN;
             RequestSerialization();
             if (Dealer != null)
@@ -1130,6 +1149,8 @@ namespace CentauriCore.Blackjack
 
         public void GlobalFinishMatch()
         {
+            _dealerTurnDelayGen++;
+            _waitingForDealerTurnDelay = false;
             localGameActive = false;
             RoundPhase = PHASE_IDLE;
             CutterSeatIndex = -1;
@@ -1151,6 +1172,8 @@ namespace CentauriCore.Blackjack
 
         public void ResetTable()
         {
+            _dealerTurnDelayGen++;
+            _waitingForDealerTurnDelay = false;
             if (Networking.IsOwner(gameObject))
             {
                 GameActive = false;

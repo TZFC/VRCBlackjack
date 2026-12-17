@@ -288,9 +288,18 @@ namespace CentauriCore.Blackjack
                 myTurn = false;
                 if (PlayerUI != null)
                 {
-                    PlayerUI.Active(false);
-                    PlayerUI.MyTurn(false);
                     PlayerUI.Stand();
+                    if (ActionUI != null && ActionUI.IsBlinking())
+                    {
+                        _turnVisualGen++;
+                        _hiddenTurnTargetGen = _turnVisualGen;
+                        SendCustomEventDelayedSeconds(nameof(_DelayedHideTurnButtons), 1.05f);
+                    }
+                    else
+                    {
+                        PlayerUI.Active(false);
+                        PlayerUI.MyTurn(false);
+                    }
                 }
             }
 
