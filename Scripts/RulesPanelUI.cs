@@ -66,19 +66,49 @@ namespace CentauriCore.Blackjack
         [Header("Rule Action Buttons (disabled for non-owner or active hand)")]
         public Button[] RuleButtons;
 
+        [Header("Visibility Toggle (Local)")]
+        public GameObject PanelContentRoot;
+        public TextMeshProUGUI ToggleButtonLabel;
+
+        // Strictly local to each player; default ON.
+        private bool _visible = true;
         private float _nextRefreshTime = 0f;
 
         private void Start()
         {
+            ApplyVisibility();
             RefreshView();
         }
 
         private void Update()
         {
+            if (!_visible) return;
             if (Time.unscaledTime >= _nextRefreshTime)
             {
                 _nextRefreshTime = Time.unscaledTime + 0.25f;
                 RefreshView();
+            }
+        }
+
+        public void _ToggleVisibility()
+        {
+            _visible = !_visible;
+            ApplyVisibility();
+            if (_visible)
+            {
+                RefreshView();
+            }
+        }
+
+        private void ApplyVisibility()
+        {
+            if (PanelContentRoot != null)
+            {
+                PanelContentRoot.SetActive(_visible);
+            }
+            if (ToggleButtonLabel != null)
+            {
+                ToggleButtonLabel.text = _visible ? "HIDE RULES PANEL" : "SHOW RULES PANEL";
             }
         }
 

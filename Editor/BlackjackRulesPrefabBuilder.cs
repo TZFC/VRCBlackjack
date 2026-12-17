@@ -392,22 +392,45 @@ namespace CentauriCore.Blackjack
                 deck.GameController = controller;
 
                 Transform existingCanvas = root.transform.Find("RulesPanelCanvas");
+                GameObject canvasGo;
                 if (existingCanvas != null)
                 {
-                    Object.DestroyImmediate(existingCanvas.gameObject);
+                    canvasGo = existingCanvas.gameObject;
+                    RectTransform existingRt = canvasGo.GetComponent<RectTransform>();
+                    if (existingRt != null)
+                    {
+                        existingRt.sizeDelta = new Vector2(960f, 820f);
+                    }
+                    for (int i = canvasGo.transform.childCount - 1; i >= 0; i--)
+                    {
+                        Object.DestroyImmediate(canvasGo.transform.GetChild(i).gameObject);
+                    }
+                }
+                else
+                {
+                    canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 820f), 0.0017f);
+                    canvasGo.transform.localPosition = new Vector3(2.45f, 1.55f, -0.15f);
+                    canvasGo.transform.localRotation = Quaternion.Euler(0f, 132f, 0f);
                 }
 
-                GameObject canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 740f), 0.0017f);
-                canvasGo.transform.localPosition = new Vector3(2.45f, 1.55f, -0.15f);
-                canvasGo.transform.localRotation = Quaternion.Euler(0f, 132f, 0f);
-
                 GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(960f, 740f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
+                panel.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 40f);
 
-                RulesPanelUI rulesUI = canvasGo.AddUdonSharpComponent<RulesPanelUI>();
+                RulesPanelUI rulesUI = canvasGo.GetComponent<RulesPanelUI>();
+                if (rulesUI == null)
+                {
+                    rulesUI = canvasGo.AddUdonSharpComponent<RulesPanelUI>();
+                }
                 rulesUI.RulesManager = rulesManager;
                 rulesUI.GameController = controller;
                 rulesUI.Deck = deck;
+                rulesUI.PanelContentRoot = panel;
                 rulesManager.RulesUI = rulesUI;
+
+                UdonBehaviour rulesPanelUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(rulesUI);
+                Button toggleRulesBtn = CreateUdonButton("ToggleRulesPanelBtn", canvasGo.transform, font, "HIDE RULES PANEL", 20,
+                    new Vector2(0f, -372f), new Vector2(320f, 54f), new Color(0.20f, 0.46f, 0.70f), rulesPanelUdon, nameof(RulesPanelUI._ToggleVisibility));
+                rulesUI.ToggleButtonLabel = toggleRulesBtn.GetComponentInChildren<TextMeshProUGUI>();
 
                 UdonBehaviour rulesUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(rulesManager);
                 List<Button> ruleButtons = new List<Button>();
