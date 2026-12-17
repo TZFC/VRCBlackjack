@@ -37,6 +37,8 @@ namespace CentauriCore.Blackjack
 
         private void Start()
         {
+            gameObject.layer = 5;
+            if (WallContentRoot != null) WallContentRoot.layer = 5;
             ApplyVisibility();
             RefreshChart(true);
         }

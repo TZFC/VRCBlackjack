@@ -40,6 +40,7 @@ namespace CentauriCore.Blackjack
         private const string COUNT_INDICATOR_SCRIPT = "Assets/VRCBlackjack/Scripts/CountIndicatorUI.cs";
         private const string STRATEGY_WALL_SCRIPT = "Assets/VRCBlackjack/Scripts/StrategyWallUI.cs";
         private const string HOLE_CARD_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Card Prefabs/Card Meshes/Empty Card.prefab";
+        private const int UI_LAYER = 5;
 
         [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
         public static void SetupPrefabs()
@@ -512,6 +513,7 @@ namespace CentauriCore.Blackjack
                 rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons);
 
                 rulesUI.RuleButtons = ruleButtons.ToArray();
+                SetLayerRecursively(canvasGo, UI_LAYER);
 
                 // Dealer Count Indicator Panel (facing players on opposite side of RulesPanelCanvas)
                 Transform existingCountCanvas = root.transform.Find("CountIndicatorCanvas");
@@ -544,6 +546,7 @@ namespace CentauriCore.Blackjack
                 Button toggleCountsBtn = CreateUdonButton("ToggleCountsBtn", countPanel.transform, font, "HIDE COUNTS", 18,
                     new Vector2(0f, -88f), new Vector2(240f, 44f), new Color(0.20f, 0.46f, 0.70f), countUdon, nameof(CountIndicatorUI._ToggleShowCounts));
                 countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
+                SetLayerRecursively(countCanvasGo, UI_LAYER);
 
                 BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
 
@@ -558,6 +561,7 @@ namespace CentauriCore.Blackjack
         private static GameObject CreateWorldCanvas(string name, Transform parent, Vector2 size, float scale)
         {
             GameObject go = new GameObject(name);
+            go.layer = UI_LAYER;
             go.transform.SetParent(parent, false);
 
             RectTransform rt = go.AddComponent<RectTransform>();
@@ -805,16 +809,32 @@ namespace CentauriCore.Blackjack
         private static void BuildStrategyWallCanvas(Transform blackjackRoot, TMP_FontAsset font, BlackjackRulesManager rulesManager, DeckManager deck)
         {
             Transform oldWall = blackjackRoot.Find("StrategyWallCanvas");
+            GameObject wallCanvasGo;
             if (oldWall != null)
             {
-                Object.DestroyImmediate(oldWall.gameObject);
+                wallCanvasGo = oldWall.gameObject;
+                RectTransform wallRt = wallCanvasGo.GetComponent<RectTransform>();
+                if (wallRt != null)
+                {
+                    wallRt.sizeDelta = new Vector2(2200f, 1360f);
+                }
+                for (int i = wallCanvasGo.transform.childCount - 1; i >= 0; i--)
+                {
+                    Object.DestroyImmediate(wallCanvasGo.transform.GetChild(i).gameObject);
+                }
+            }
+            else
+            {
+                wallCanvasGo = CreateWorldCanvas("StrategyWallCanvas", blackjackRoot, new Vector2(2200f, 1360f), 0.0014f);
+                wallCanvasGo.transform.localPosition = new Vector3(0f, 2.0f, 5.5f);
+                wallCanvasGo.transform.localRotation = Quaternion.identity;
             }
 
-            GameObject wallCanvasGo = CreateWorldCanvas("StrategyWallCanvas", blackjackRoot, new Vector2(2200f, 1360f), 0.0014f);
-            wallCanvasGo.transform.localPosition = new Vector3(0f, 2.0f, 5.5f);
-            wallCanvasGo.transform.localRotation = Quaternion.identity;
-
-            StrategyWallUI wallUI = wallCanvasGo.AddUdonSharpComponent<StrategyWallUI>();
+            StrategyWallUI wallUI = wallCanvasGo.GetComponent<StrategyWallUI>();
+            if (wallUI == null)
+            {
+                wallUI = wallCanvasGo.AddUdonSharpComponent<StrategyWallUI>();
+            }
             wallUI.RulesManager = rulesManager;
             wallUI.Deck = deck;
             UdonBehaviour wallUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(wallUI);
@@ -956,6 +976,18 @@ namespace CentauriCore.Blackjack
 
             wallUI.CellBackgrounds = backgrounds;
             wallUI.CellLabels = labels;
+            SetLayerRecursively(wallCanvasGo, UI_LAYER);
+        }
+
+        private static void SetLayerRecursively(GameObject go, int layer)
+        {
+            if (go == null) return;
+            go.layer = layer;
+            Transform t = go.transform;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                SetLayerRecursively(t.GetChild(i).gameObject, layer);
+            }
         }
 
         private static void BuildLegendBadge(Transform parent, TMP_FontAsset font, string label, Vector2 pos, int cellCode)

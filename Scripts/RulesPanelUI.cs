@@ -76,6 +76,8 @@ namespace CentauriCore.Blackjack
 
         private void Start()
         {
+            gameObject.layer = 5;
+            if (PanelContentRoot != null) PanelContentRoot.layer = 5;
             ApplyVisibility();
             RefreshView();
         }
