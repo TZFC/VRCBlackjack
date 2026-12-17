@@ -36,6 +36,46 @@ namespace CentauriCore.Blackjack
             return penetrationPercent;
         }
 
+        public static int ClampCutPercent(int cutPercent)
+        {
+            if (cutPercent < 10) return 10;
+            if (cutPercent > 90) return 90;
+            return cutPercent;
+        }
+
+        public static int ComputeCutIndex(int shoeLength, int cutPercent)
+        {
+            if (shoeLength <= 1) return 0;
+            int clamped = ClampCutPercent(cutPercent);
+            int idx = (shoeLength * clamped) / 100;
+            if (idx < 1) idx = 1;
+            if (idx >= shoeLength) idx = shoeLength - 1;
+            return idx;
+        }
+
+        /// <summary>
+        /// Cuts the shoe in-place at cutIndex so shoe[cutIndex] moves to index 0,
+        /// preserving the exact multiset of cards.
+        /// </summary>
+        public static void CutShoe(int[] shoe, int cutIndex)
+        {
+            if (shoe == null || shoe.Length <= 1) return;
+            int len = shoe.Length;
+            int k = cutIndex % len;
+            if (k < 0) k += len;
+            if (k == 0) return;
+
+            int[] rotated = new int[len];
+            for (int i = 0; i < len; i++)
+            {
+                rotated[i] = shoe[(i + k) % len];
+            }
+            for (int i = 0; i < len; i++)
+            {
+                shoe[i] = rotated[i];
+            }
+        }
+
         public static int[] BuildOrderedShoe(int deckCount)
         {
             int decks = ClampDeckCount(deckCount);

@@ -103,7 +103,10 @@ namespace CentauriCore.Blackjack
             {
                 int rem = Deck.GetCardsRemaining();
                 int tot = Deck.GetTotalShoeCards();
-                ShoeStatusLabel.text = "Shoe: " + rem.ToString() + "/" + tot.ToString() + " cards";
+                string shoeInfo = "Shoe: " + rem.ToString() + "/" + tot.ToString();
+                if (Deck.ShoeNeedsCut) shoeInfo += " (Needs Cut)";
+                else if (Deck.ShoeWasBurned) shoeInfo += " (Burned 1)";
+                ShoeStatusLabel.text = shoeInfo;
             }
 
             if (SelectedPresetLabel != null)

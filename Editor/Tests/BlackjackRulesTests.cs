@@ -105,6 +105,28 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual(2.0f, tc, 0.001f);
         }
 
+        [Test]
+        public void Shoe_CutAndBurnCard_PreservesMultisetAndRotatesCorrectly()
+        {
+            int[] shoe = BlackjackShoe.BuildOrderedShoe(1); // 52 cards: 0..51
+            Assert.AreEqual(10, BlackjackShoe.ClampCutPercent(0));
+            Assert.AreEqual(90, BlackjackShoe.ClampCutPercent(100));
+
+            int cutIdx = BlackjackShoe.ComputeCutIndex(shoe.Length, 50); // 26
+            Assert.AreEqual(26, cutIdx);
+
+            BlackjackShoe.CutShoe(shoe, cutIdx);
+            // Card originally at index 26 is now at index 0 (burned first card), index 27 is now index 1 (first dealt card)
+            Assert.AreEqual(26, shoe[0]);
+            Assert.AreEqual(27, shoe[1]);
+            Assert.AreEqual(25, shoe[51]);
+
+            // Verify all 52 cards remain intact
+            int[] counts = new int[52];
+            for (int i = 0; i < shoe.Length; i++) counts[shoe[i]]++;
+            for (int c = 0; c < 52; c++) Assert.AreEqual(1, counts[c]);
+        }
+
         #endregion
 
         #region Hand Evaluation Tests

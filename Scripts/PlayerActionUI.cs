@@ -29,6 +29,12 @@ namespace CentauriCore.Blackjack
 
         public GameObject PanelRoot;
         public GameObject PreTurnRoot;
+        public GameObject CutDeckRoot;
+        public Button NextHandButton;
+        public Button CutDeckButton;
+        public TextMeshProUGUI CutDeckLabel;
+        public Button CutMinusButton;
+        public Button CutPlusButton;
         public Button DoubleButton;
         public Button SurrenderButton;
         public Button EarlySurrenderButton;
@@ -61,7 +67,15 @@ namespace CentauriCore.Blackjack
             if (PlayerController == null || PlayerController.BlackjackController == null) return;
 
             Controller ctrl = PlayerController.BlackjackController;
-            bool isLocalActive = (Running || PlayerController.Running) && PlayerController.isOwner && ctrl.localGameActive;
+            bool isRunning = Running || PlayerController.Running;
+            bool showNextHand = isRunning && PlayerController.isOwner && !ctrl.localGameActive && !ctrl.GameActive && ctrl.RoundPhase == Controller.PHASE_IDLE;
+            if (NextHandButton != null)
+            {
+                NextHandButton.gameObject.SetActive(showNextHand);
+                NextHandButton.interactable = showNextHand;
+            }
+
+            bool isLocalActive = isRunning && PlayerController.isOwner && ctrl.localGameActive;
             if (PanelRoot != null)
             {
                 PanelRoot.SetActive(isLocalActive);
@@ -69,13 +83,28 @@ namespace CentauriCore.Blackjack
             if (!isLocalActive)
             {
                 if (PreTurnRoot != null) PreTurnRoot.SetActive(false);
+                if (CutDeckRoot != null) CutDeckRoot.SetActive(false);
                 return;
             }
 
             int phase = ctrl.RoundPhase;
+            bool isCutPhase = phase == Controller.PHASE_CUT_DECK;
+            bool isMyCut = isCutPhase && ctrl.CutterSeatIndex == PlayerController.PlayerNum;
             bool isPlayerTurn = phase == Controller.PHASE_PLAYER_TURNS && PlayerController.myTurn;
             bool isEarlySurrenderPhase = phase == Controller.PHASE_EARLY_SURRENDER;
             bool isInsurancePhase = phase == Controller.PHASE_INSURANCE;
+
+            if (CutDeckRoot != null)
+            {
+                CutDeckRoot.SetActive(isMyCut);
+            }
+            if (CutDeckLabel != null && isMyCut)
+            {
+                CutDeckLabel.text = "Cut (" + PlayerController.PendingCutPercent.ToString() + "%)";
+            }
+            if (CutDeckButton != null) CutDeckButton.interactable = isMyCut;
+            if (CutMinusButton != null) CutMinusButton.interactable = isMyCut;
+            if (CutPlusButton != null) CutPlusButton.interactable = isMyCut;
 
             bool canDouble = PlayerController.CanDoubleCurrentHand();
             bool canSurr = PlayerController.CanSurrenderCurrentHand();
@@ -135,7 +164,8 @@ namespace CentauriCore.Blackjack
 
             if (PhaseStatusLabel != null)
             {
-                if (isEarlySurrenderPhase) PhaseStatusLabel.text = "Early Surrender?";
+                if (isCutPhase) PhaseStatusLabel.text = isMyCut ? "Cut the Deck to Start" : "Waiting for Deck Cut...";
+                else if (isEarlySurrenderPhase) PhaseStatusLabel.text = "Early Surrender?";
                 else if (isInsurancePhase) PhaseStatusLabel.text = "Dealer Ace: Insurance?";
                 else if (phase == Controller.PHASE_PLAYER_TURNS)
                 {

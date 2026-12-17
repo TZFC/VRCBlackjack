@@ -206,6 +206,56 @@ namespace CentauriCore.Blackjack
                     standTemplate.gameObject, preTurnGo.transform, "INSURANCE_NO", "No Ins",
                     new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DeclineInsurance));
 
+                // Cut Deck controls (shown to designated cutter before dealing a new/reshuffled shoe)
+                GameObject cutDeckGo = new GameObject("CutDeckRoot");
+                cutDeckGo.transform.SetParent(overlayGo.transform, false);
+                RectTransform cutDeckRt = cutDeckGo.AddComponent<RectTransform>();
+                cutDeckRt.anchorMin = new Vector2(0.5f, 0.5f);
+                cutDeckRt.anchorMax = new Vector2(0.5f, 0.5f);
+                cutDeckRt.pivot = new Vector2(0.5f, 0.5f);
+                cutDeckRt.anchoredPosition = Vector2.zero;
+                cutDeckRt.sizeDelta = new Vector2(100f, 100f);
+                actionUI.CutDeckRoot = cutDeckGo;
+
+                actionUI.CutMinusButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, cutDeckGo.transform, "CUT_MINUS", "-10%",
+                    new Vector2(-290f, -1620f), new Vector2(120f, 110f), playerUdon, nameof(Player._DecreaseCutPercent));
+
+                actionUI.CutDeckButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, cutDeckGo.transform, "CUT_DECK", "Cut (50%)",
+                    new Vector2(0f, -1620f), new Vector2(340f, 120f), playerUdon, nameof(Player.CutDeck));
+                actionUI.CutDeckLabel = actionUI.CutDeckButton.GetComponentInChildren<TextMeshProUGUI>(true);
+
+                actionUI.CutPlusButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, cutDeckGo.transform, "CUT_PLUS", "+10%",
+                    new Vector2(290f, -1620f), new Vector2(120f, 110f), playerUdon, nameof(Player._IncreaseCutPercent));
+
+                // "NEXT HAND" button beside "LEAVE GAME" on Player UI/Owner UI/Player UI Canvas (1)
+                Transform ownerCanvas = root.transform.Find("Player UI/Owner UI/Player UI Canvas (1)");
+                Transform leaveBtnTransform = ownerCanvas != null ? ownerCanvas.Find("LEAVE") : null;
+                if (ownerCanvas != null && leaveBtnTransform != null)
+                {
+                    RectTransform ownerCanvasRt = ownerCanvas.GetComponent<RectTransform>();
+                    if (ownerCanvasRt != null)
+                    {
+                        ownerCanvasRt.sizeDelta = new Vector2(740f, 150f);
+                    }
+
+                    RectTransform leaveRt = leaveBtnTransform.GetComponent<RectTransform>();
+                    if (leaveRt != null)
+                    {
+                        leaveRt.anchoredPosition = new Vector2(-175f, 0f);
+                        leaveRt.sizeDelta = new Vector2(300f, 100f);
+                    }
+
+                    Transform oldNextHand = ownerCanvas.Find("NEXT_HAND");
+                    if (oldNextHand != null) Object.DestroyImmediate(oldNextHand.gameObject);
+
+                    actionUI.NextHandButton = CloneStyledPlayerButton(
+                        leaveBtnTransform.gameObject, ownerCanvas, "NEXT_HAND", "NEXT HAND",
+                        new Vector2(175f, 0f), new Vector2(300f, 100f), playerUdon, nameof(Player.NextHand));
+                }
+
                 // Status & multi-hand summary labels styled in the same TMP font
                 actionUI.PhaseStatusLabel = CreateText("PhaseStatus", overlayGo.transform, buttonFont, "", 38, FontStyles.Bold, TextAlignmentOptions.Center,
                     new Vector2(0f, -1710f), new Vector2(900f, 44f), labelColor);

@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -37,6 +37,7 @@ namespace CentauriCore.Blackjack
         [UdonSynced] public int SyncedBetHalfChips = 0;
         [UdonSynced] public int PendingAction = 0;
         [UdonSynced] public int PendingActionSeq = 0;
+        [UdonSynced] public int PendingCutPercent = 50;
         [Space]
         public bool CanSplit;
         public bool HasSplit;
@@ -60,7 +61,6 @@ namespace CentauriCore.Blackjack
         public int TotalBet;
         public TextMeshProUGUI TotalChips;
         public TextMeshProUGUI Timer;
-        private float TimeLeft = 30f;
 
         private VRCPlayerApi _localPlayer;
         private bool justReleasedControl;
@@ -148,25 +148,12 @@ namespace CentauriCore.Blackjack
                 {
                     TotalBet = ChipController.GetBetHalfUnits(BlackjackController.TableIndex) / 2;
                 }
+            }
 
-                if (BlackjackController.localGameActive &&
-                    BlackjackController.RoundPhase == Controller.PHASE_PLAYER_TURNS &&
-                    !HasFinishedTurn &&
-                    myTurn)
-                {
-                    TimeLeft -= Time.deltaTime;
-                    if (Timer != null) Timer.text = Mathf.RoundToInt(TimeLeft).ToString();
-
-                    if (TimeLeft < 0f)
-                    {
-                        TimeLeft = 30f;
-                        Stand();
-                    }
-                }
-                else
-                {
-                    TimeLeft = 30f;
-                }
+            if (Timer != null)
+            {
+                Timer.text = "";
+                if (Timer.gameObject.activeSelf) Timer.gameObject.SetActive(false);
             }
         }
 
@@ -694,6 +681,38 @@ namespace CentauriCore.Blackjack
         {
             if (!isOwner) return;
             SendPlayerAction(Controller.ACTION_STAND);
+        }
+
+        public void _DecreaseCutPercent()
+        {
+            if (!isOwner) return;
+            PendingCutPercent = BlackjackShoe.ClampCutPercent(PendingCutPercent - 10);
+            RequestSerialization();
+            if (ActionUI != null) ActionUI.RefreshView();
+        }
+
+        public void _IncreaseCutPercent()
+        {
+            if (!isOwner) return;
+            PendingCutPercent = BlackjackShoe.ClampCutPercent(PendingCutPercent + 10);
+            RequestSerialization();
+            if (ActionUI != null) ActionUI.RefreshView();
+        }
+
+        public void CutDeck()
+        {
+            if (!isOwner || BlackjackController == null) return;
+            if (BlackjackController.RoundPhase != Controller.PHASE_CUT_DECK) return;
+            if (BlackjackController.CutterSeatIndex != PlayerNum) return;
+            SendPlayerAction(Controller.ACTION_CUT_DECK);
+        }
+
+        public void NextHand()
+        {
+            if (!isOwner || BlackjackController == null) return;
+            if (BlackjackController.localGameActive || BlackjackController.GameActive) return;
+            if (BlackjackController.RoundPhase != Controller.PHASE_IDLE) return;
+            BlackjackController.GlobalStartMatch();
         }
 
         #endregion

@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -31,6 +31,7 @@ namespace CentauriCore.Blackjack
         public const int PHASE_PLAYER_TURNS = 4;
         public const int PHASE_DEALER_TURN = 5;
         public const int PHASE_SETTLEMENT = 6;
+        public const int PHASE_CUT_DECK = 7;
 
         public const int ACTION_NONE = 0;
         public const int ACTION_HIT = 1;
@@ -41,6 +42,7 @@ namespace CentauriCore.Blackjack
         public const int ACTION_INSURANCE_YES = 6;
         public const int ACTION_INSURANCE_NO = 7;
         public const int ACTION_EARLY_SURRENDER_DECLINE = 8;
+        public const int ACTION_CUT_DECK = 9;
 
         public const int HAND_FLAG_FROM_SPLIT = 1;
         public const int HAND_FLAG_SPLIT_ACE = 2;
@@ -82,6 +84,7 @@ namespace CentauriCore.Blackjack
 
         // Authoritative round & multi-hand state synced by Table Owner
         [UdonSynced] public int RoundPhase = PHASE_IDLE;
+        [UdonSynced] public int CutterSeatIndex = -1;
         [UdonSynced] public int[] SeatHandCards = new int[MAX_SEATS * CARDS_PER_SEAT];
         [UdonSynced] public int[] SeatHandCardCounts = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
         [UdonSynced] public int[] SeatHandBetsHalfChips = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
@@ -92,7 +95,6 @@ namespace CentauriCore.Blackjack
         [UdonSynced] public int[] SeatFlags = new int[MAX_SEATS];
 
         private int[] _seatProcessedSeq = new int[MAX_SEATS];
-        private int _phaseGeneration = 0;
         private VRCPlayerApi _localPlayer;
         private bool justReset = false;
 
@@ -268,10 +270,7 @@ namespace CentauriCore.Blackjack
             EnsureArraysInitialized();
             ClearAllSeatStates();
 
-            if (Deck != null)
-            {
-                Deck.EnsureShoeReadyForNewRound();
-            }
+            bool needsCut = Deck != null && Deck.EnsureShoeReadyForNewRound();
 
             int activeCount = 0;
             for (int i = 0; i < Players.Length && i < MAX_SEATS; i++)
@@ -296,6 +295,7 @@ namespace CentauriCore.Blackjack
                 localGameActive = false;
                 GameActive = false;
                 RoundPhase = PHASE_IDLE;
+                CutterSeatIndex = -1;
                 RequestSerialization();
                 return;
             }
@@ -319,8 +319,59 @@ namespace CentauriCore.Blackjack
             }
 
             GameActive = true;
+
+            if (needsCut)
+            {
+                CutterSeatIndex = ActivePlayers[0].PlayerNum;
+                RoundPhase = PHASE_CUT_DECK;
+                RequestSerialization();
+                SyncAllSeatsFromController();
+                SendCustomEventDelayedSeconds(nameof(PollCutDeckPhase), 0.2f);
+                return;
+            }
+
+            BeginDealingRound();
+        }
+
+        public void PollCutDeckPhase()
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_CUT_DECK) return;
+
+            PollRemotePlayerActions();
+
+            if (RoundPhase != PHASE_CUT_DECK) return;
+
+            // Only reassign cutter if the designated player left their seat (no timeout)
+            if (CutterSeatIndex < 0 || CutterSeatIndex >= Players.Length || !Players[CutterSeatIndex].IsActive)
+            {
+                int nextCutter = -1;
+                for (int s = 0; s < Players.Length && s < MAX_SEATS; s++)
+                {
+                    if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0 && Players[s].IsActive)
+                    {
+                        nextCutter = s;
+                        break;
+                    }
+                }
+                if (nextCutter < 0)
+                {
+                    ResetTable();
+                    return;
+                }
+                CutterSeatIndex = nextCutter;
+                RequestSerialization();
+                SyncAllSeatsFromController();
+            }
+
+            SendCustomEventDelayedSeconds(nameof(PollCutDeckPhase), 0.2f);
+        }
+
+        private void BeginDealingRound()
+        {
+            if (!Networking.IsOwner(gameObject) || ActivePlayers == null || ActivePlayers.Length < 1) return;
+
+            CutterSeatIndex = -1;
             RoundPhase = PHASE_DEALING;
-            _phaseGeneration++;
             RequestSerialization();
 
             // Staggered initial deal: Player card 1 -> Dealer card 1 -> Player card 2 -> Dealer card 2 (if American Peek)
@@ -411,38 +462,13 @@ namespace CentauriCore.Blackjack
                 if (anyEligible)
                 {
                     RoundPhase = PHASE_EARLY_SURRENDER;
-                    _phaseGeneration++;
                     RequestSerialization();
                     SyncAllSeatsFromController();
                     SendCustomEventDelayedSeconds(nameof(PollEarlySurrenderPhase), 0.25f);
-                    ScheduleEarlySurrenderTimeout();
                     return;
                 }
             }
 
-            EnterInsuranceOrPeekPhase();
-        }
-
-        private void ScheduleEarlySurrenderTimeout()
-        {
-            int gen = _phaseGeneration;
-            if (gen % 2 == 0) SendCustomEventDelayedSeconds(nameof(TimeoutEarlySurrenderEven), 12f);
-            else SendCustomEventDelayedSeconds(nameof(TimeoutEarlySurrenderOdd), 12f);
-        }
-
-        public void TimeoutEarlySurrenderEven() { if (_phaseGeneration % 2 == 0) ForceFinishEarlySurrender(); }
-        public void TimeoutEarlySurrenderOdd() { if (_phaseGeneration % 2 == 1) ForceFinishEarlySurrender(); }
-
-        private void ForceFinishEarlySurrender()
-        {
-            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_EARLY_SURRENDER) return;
-            for (int s = 0; s < MAX_SEATS; s++)
-            {
-                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0)
-                {
-                    SeatFlags[s] |= SEAT_FLAG_EARLY_SURR_DECIDED;
-                }
-            }
             EnterInsuranceOrPeekPhase();
         }
 
@@ -456,6 +482,11 @@ namespace CentauriCore.Blackjack
             for (int s = 0; s < MAX_SEATS; s++)
             {
                 if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                if (s < Players.Length && !Players[s].IsActive)
+                {
+                    SeatFlags[s] |= SEAT_FLAG_EARLY_SURR_DECIDED;
+                    continue;
+                }
                 if ((SeatFlags[s] & SEAT_FLAG_EARLY_SURR_DECIDED) == 0)
                 {
                     allDecided = false;
@@ -506,38 +537,13 @@ namespace CentauriCore.Blackjack
                 if (anyEligible)
                 {
                     RoundPhase = PHASE_INSURANCE;
-                    _phaseGeneration++;
                     RequestSerialization();
                     SyncAllSeatsFromController();
                     SendCustomEventDelayedSeconds(nameof(PollInsurancePhase), 0.25f);
-                    ScheduleInsuranceTimeout();
                     return;
                 }
             }
 
-            EnterDealerPeekOrPlayerTurns();
-        }
-
-        private void ScheduleInsuranceTimeout()
-        {
-            int gen = _phaseGeneration;
-            if (gen % 2 == 0) SendCustomEventDelayedSeconds(nameof(TimeoutInsuranceEven), 12f);
-            else SendCustomEventDelayedSeconds(nameof(TimeoutInsuranceOdd), 12f);
-        }
-
-        public void TimeoutInsuranceEven() { if (_phaseGeneration % 2 == 0) ForceFinishInsurance(); }
-        public void TimeoutInsuranceOdd() { if (_phaseGeneration % 2 == 1) ForceFinishInsurance(); }
-
-        private void ForceFinishInsurance()
-        {
-            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_INSURANCE) return;
-            for (int s = 0; s < MAX_SEATS; s++)
-            {
-                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0)
-                {
-                    SeatFlags[s] |= SEAT_FLAG_INSURANCE_DECIDED;
-                }
-            }
             EnterDealerPeekOrPlayerTurns();
         }
 
@@ -551,6 +557,11 @@ namespace CentauriCore.Blackjack
             for (int s = 0; s < MAX_SEATS; s++)
             {
                 if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                if (s < Players.Length && !Players[s].IsActive)
+                {
+                    SeatFlags[s] |= SEAT_FLAG_INSURANCE_DECIDED;
+                    continue;
+                }
                 if ((SeatFlags[s] & SEAT_FLAG_INSURANCE_DECIDED) == 0)
                 {
                     allDecided = false;
@@ -719,6 +730,24 @@ namespace CentauriCore.Blackjack
 
             int[] rules = GetActiveRules();
             int dealerUpcard = Dealer != null ? Dealer.GetUpcardIndex() : -1;
+
+            if (RoundPhase == PHASE_CUT_DECK)
+            {
+                if (action == ACTION_CUT_DECK && seat == CutterSeatIndex)
+                {
+                    int cutPct = (seat < Players.Length && Players[seat] != null) ? Players[seat].PendingCutPercent : 50;
+                    if (Deck != null)
+                    {
+                        Deck.ApplyCutAndBurnFirstCard(cutPct);
+                    }
+                    if (AudioController != null)
+                    {
+                        AudioController.PlayFlipCard();
+                    }
+                    BeginDealingRound();
+                }
+                return;
+            }
 
             if (RoundPhase == PHASE_EARLY_SURRENDER)
             {
@@ -1085,6 +1114,8 @@ namespace CentauriCore.Blackjack
         public void GlobalFinishMatch()
         {
             localGameActive = false;
+            RoundPhase = PHASE_IDLE;
+            CutterSeatIndex = -1;
             SyncAllSeatsFromController();
 
             if (Players != null)
@@ -1097,7 +1128,6 @@ namespace CentauriCore.Blackjack
 
             if (Networking.IsOwner(gameObject))
             {
-                RoundPhase = PHASE_IDLE;
                 RequestSerialization();
             }
         }
@@ -1108,6 +1138,7 @@ namespace CentauriCore.Blackjack
             {
                 GameActive = false;
                 RoundPhase = PHASE_IDLE;
+                CutterSeatIndex = -1;
                 EnsureArraysInitialized();
                 ClearAllSeatStates();
                 RequestSerialization();

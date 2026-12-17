@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -34,6 +34,10 @@ namespace CentauriCore.Blackjack
         [UdonSynced] public int ShoeDrawIndex = 0;
         [UdonSynced] public int RunningCount = 0;
         [UdonSynced] public int ShoeDeckCount = 0;
+        [UdonSynced] public bool ShoeNeedsCut = true;
+        [UdonSynced] public bool ShoeWasBurned = false;
+        [UdonSynced] public int LastBurnedCard = -1;
+        [UdonSynced] public int LastCutIndex = 0;
 
         public BlackjackRulesManager RulesManager;
         public Controller GameController;
@@ -105,10 +109,11 @@ namespace CentauriCore.Blackjack
         /// <summary>
         /// Called at the start of a round. Only reshuffles when shoe is empty, uninitialized,
         /// deck count changed, or penetration cut-card threshold has been reached.
+        /// Returns true if the newly shuffled shoe requires a player cut + dealer burn card.
         /// </summary>
-        public void EnsureShoeReadyForNewRound()
+        public bool EnsureShoeReadyForNewRound()
         {
-            if (!Networking.IsOwner(gameObject)) return;
+            if (!Networking.IsOwner(gameObject)) return false;
 
             int targetDecks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
             if (ShoeCards == null ||
@@ -118,6 +123,34 @@ namespace CentauriCore.Blackjack
             {
                 BuildAndShuffleShoe();
             }
+
+            return ShoeNeedsCut;
+        }
+
+        /// <summary>
+        /// Cuts the current shoe at the player's chosen percentage and burns the top card face-down.
+        /// </summary>
+        public void ApplyCutAndBurnFirstCard(int cutPercent)
+        {
+            if (!Networking.IsOwner(gameObject)) return;
+
+            int targetDecks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            if (ShoeCards == null || ShoeCards.Length != targetDecks * BlackjackCard.CARDS_PER_DECK)
+            {
+                BuildAndShuffleShoe();
+            }
+
+            int cutIdx = BlackjackShoe.ComputeCutIndex(ShoeCards.Length, cutPercent);
+            BlackjackShoe.CutShoe(ShoeCards, cutIdx);
+            LastCutIndex = cutIdx;
+
+            // Dealer burns the first card face-down (unseen, so RunningCount stays 0)
+            LastBurnedCard = ShoeCards.Length > 0 ? ShoeCards[0] : -1;
+            ShoeDrawIndex = ShoeCards.Length > 0 ? 1 : 0;
+            ShoeWasBurned = ShoeCards.Length > 0;
+            ShoeNeedsCut = false;
+            RunningCount = 0;
+            RequestSerialization();
         }
 
         public void ForceReshuffleShoe()
@@ -151,6 +184,10 @@ namespace CentauriCore.Blackjack
 
             ShoeDrawIndex = 0;
             RunningCount = 0;
+            ShoeNeedsCut = true;
+            ShoeWasBurned = false;
+            LastBurnedCard = -1;
+            LastCutIndex = 0;
             RequestSerialization();
         }
 
