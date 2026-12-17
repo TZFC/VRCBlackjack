@@ -384,6 +384,8 @@ namespace CentauriCore.Blackjack
                 rulesManager.GameController = controller;
                 rulesManager.Deck = deck;
                 controller.RulesManager = rulesManager;
+                controller.UsingChips = true;
+                controller.CanChangeSettings = true;
                 deck.RulesManager = rulesManager;
                 deck.GameController = controller;
 

@@ -1,4 +1,4 @@
-﻿
+
 using System;
 using TMPro;
 using UdonSharp;
@@ -79,7 +79,8 @@ namespace CentauriCore.Blackjack
 
         public void DelayedStart() // Delayed start helps ensure proper script initialization before they are disabled.
         {
-            ChipToggle.SetActive(BlackjackController.CanChangeSettings && BlackjackController.UsingChips);
+            bool chipSystemEnabled = BlackjackController.ChipController != null && BlackjackController.ChipController.UseChipSystem;
+            ChipToggle.SetActive(BlackjackController.CanChangeSettings && chipSystemEnabled);
             DeckChanger.SetActive(BlackjackController.CanChangeSettings);
             HelpersChanger.SetActive(BlackjackController.CanChangeSettings);
             

@@ -18,15 +18,29 @@ namespace CentauriCore.Blackjack
         public Texture[] TableRenderTextures;
 
 
-        private void Start() // Ensures that if chip system is not active, tables will not be allowed to use it
+        private void Start() // Initializes table indices, ChipController links, and global chip setting
         {
+            if (BlackjackTables == null) return;
+
             for (int i = 0; i < BlackjackTables.Length; i++)
             {
-                BlackjackTables[i].TableIndex = i;
+                Controller table = BlackjackTables[i];
+                if (table == null) continue;
 
-                if (!ChipController.UseChipSystem)
+                table.TableIndex = i;
+
+                if (ChipController != null)
                 {
-                    BlackjackTables[i].UsingChips = false;
+                    if (table.ChipController == null)
+                    {
+                        table.ChipController = ChipController;
+                    }
+
+                    table.UsingChips = ChipController.UseChipSystem;
+                    if (Networking.IsOwner(table.gameObject))
+                    {
+                        table.RequestSerialization();
+                    }
                 }
             }
         }

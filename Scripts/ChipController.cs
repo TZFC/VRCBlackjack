@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -152,7 +152,26 @@ namespace CentauriCore.Blackjack
             return GetAvailableHalfChips() >= extraHalfUnits;
         }
 
+        public int GetDefaultBaseBetHalfUnits()
+        {
+            return (StartingChips >= 500 ? 10 : 5) * 2;
+        }
+
         public bool AddHalfChipsToBet(int tableIndex, int halfUnits)
+        {
+            if (!AddHalfChipsToBetSilent(tableIndex, halfUnits))
+            {
+                return false;
+            }
+
+            if (Audio != null && AddToBetClip != null && !Audio.isPlaying)
+            {
+                Audio.PlayOneShot(AddToBetClip);
+            }
+            return true;
+        }
+
+        public bool AddHalfChipsToBetSilent(int tableIndex, int halfUnits)
         {
             EnsureInitialized();
             if (tableIndex < 0 || tableIndex >= CurrentBetHalfUnits.Length) return false;
@@ -166,11 +185,6 @@ namespace CentauriCore.Blackjack
 
             CurrentBetHalfUnits[tableIndex] += halfUnits;
             SyncWholeChipDisplay();
-
-            if (Audio != null && AddToBetClip != null && !Audio.isPlaying)
-            {
-                Audio.PlayOneShot(AddToBetClip);
-            }
             return true;
         }
 

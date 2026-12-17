@@ -766,6 +766,28 @@ namespace CentauriCore.Blackjack.Tests
             Assert.IsTrue(BlackjackRulesEngine.CanSplit(kkHand, 0, 2, false, 1, false, false, false, 20, 100, true, classic));
         }
 
+        [Test]
+        public void ChipFormatting_WholeAndHalfChipPayouts_FormatsCleanly()
+        {
+            // 5-chip base bet = 10 half-chip units
+            int baseBetHalfChips = 10;
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] bjHand = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_KING));
+            int[] hard16 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_6));
+            int[] dealer19 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_9));
+
+            // 3:2 Blackjack payout on 5 chips = +7.5 chips (+15 half-units)
+            int bjNet = BlackjackRulesEngine.SettleHand(bjHand, 0, 2, false, false, false, false, baseBetHalfChips, baseBetHalfChips, dealer19, 2, rules);
+            Assert.AreEqual(15, bjNet);
+            Assert.AreEqual("7.5", BlackjackRuleConfig.FormatHalfChips(bjNet));
+
+            // Surrender loss on 5 chips = 2.5 chips (5 half-units)
+            int surrNet = BlackjackRulesEngine.SettleHand(hard16, 0, 2, false, false, false, true, baseBetHalfChips, baseBetHalfChips, dealer19, 2, rules);
+            Assert.AreEqual(-5, surrNet);
+            Assert.AreEqual("-2.5", BlackjackRuleConfig.FormatHalfChips(surrNet));
+            Assert.AreEqual("5", BlackjackRuleConfig.FormatHalfChips(baseBetHalfChips));
+        }
+
         #endregion
     }
 }
