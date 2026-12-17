@@ -19,11 +19,14 @@ namespace CentauriCore.Blackjack
         public RectTransform CutZonesCanvasRect;
         public TextMeshProUGUI PromptLabel;
 
-        private const int CARDS_PER_DECK_VISUAL = 6;
-        private const float CARD_THICKNESS = 0.0024f;
-        private const float MIN_CANVAS_HEIGHT_METERS = 0.09f;
+        private const int CARDS_PER_DECK_VISUAL = 12;
+        private const float CARD_SPACING = 0.0045f;
+        private const float CARD_HALF_HEIGHT = 0.044f;
+        private const float MIN_CANVAS_WIDTH_METERS = 0.14f;
+        private const float CANVAS_HEIGHT_PIXELS = 130f;
+        private const float CANVAS_TOP_Y = 0.095f;
 
-        private GameObject[] _spawnedCards = new GameObject[48];
+        private GameObject[] _spawnedCards = new GameObject[96];
         private int _spawnedDeckCount = -1;
         private bool _lastVisible = false;
         private int _lastCutterSeat = -999;
@@ -74,7 +77,7 @@ namespace CentauriCore.Blackjack
             {
                 if (IsLocalPlayerCutter())
                 {
-                    PromptLabel.text = "CUT THE DECK\nClick middle of stack";
+                    PromptLabel.text = "CUT THE DECK\nClick between cards (left to right)";
                 }
                 else
                 {
@@ -109,22 +112,26 @@ namespace CentauriCore.Blackjack
                 visualCount = _spawnedCards.Length;
             }
 
+            float totalWidth = (visualCount - 1) * CARD_SPACING;
+            float startX = totalWidth * 0.5f;
+            Quaternion cardRot = Quaternion.Euler(0f, 90f, 90f);
+
             for (int i = 0; i < visualCount; i++)
             {
                 GameObject card = Instantiate(HoleCardPrefab);
                 card.transform.SetParent(StackContainer, false);
-                // StackContainer is rotated Euler(90, 0, 0), so local -Z lifts each card upward in World +Y.
-                card.transform.localPosition = new Vector3(0f, 0f, -i * CARD_THICKNESS);
+                // In Player 0 space +X is left and -X is right; Euler(0, 90, 90) stands cards on their long edge facing left.
+                card.transform.localPosition = new Vector3(startX - i * CARD_SPACING, CARD_HALF_HEIGHT, 0f);
+                card.transform.localRotation = cardRot;
                 _spawnedCards[i] = card;
             }
 
             if (CutZonesCanvasRect != null)
             {
-                float stackHeight = visualCount * CARD_THICKNESS;
-                float canvasWorldHeight = Mathf.Max(MIN_CANVAS_HEIGHT_METERS, stackHeight);
-                float canvasScaleY = CutZonesCanvasRect.localScale.y > 0.00001f ? CutZonesCanvasRect.localScale.y : 0.001f;
-                CutZonesCanvasRect.sizeDelta = new Vector2(120f, canvasWorldHeight / canvasScaleY);
-                CutZonesCanvasRect.localPosition = new Vector3(0f, stackHeight * 0.5f, 0.06f);
+                float canvasWorldWidth = Mathf.Max(MIN_CANVAS_WIDTH_METERS, totalWidth + 0.02f);
+                float canvasScaleX = CutZonesCanvasRect.localScale.x > 0.00001f ? CutZonesCanvasRect.localScale.x : 0.001f;
+                CutZonesCanvasRect.sizeDelta = new Vector2(canvasWorldWidth / canvasScaleX, CANVAS_HEIGHT_PIXELS);
+                CutZonesCanvasRect.localPosition = new Vector3(0f, CANVAS_TOP_Y, 0f);
             }
         }
 

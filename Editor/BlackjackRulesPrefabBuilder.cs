@@ -240,12 +240,12 @@ namespace CentauriCore.Blackjack
                 GameObject stackContainerGo = new GameObject("StackContainer");
                 stackContainerGo.transform.SetParent(cutRootGo.transform, false);
                 stackContainerGo.transform.localPosition = Vector3.zero;
-                stackContainerGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                stackContainerGo.transform.localRotation = Quaternion.identity;
                 cutVisual.StackContainer = stackContainerGo.transform;
 
-                GameObject cutCanvasGo = CreateWorldCanvas("CutZonesCanvas", cutRootGo.transform, new Vector2(120f, 100f), 0.001f);
-                cutCanvasGo.transform.localPosition = new Vector3(0f, 0.05f, 0.06f);
-                cutCanvasGo.transform.localEulerAngles = new Vector3(15f, 180f, 0f);
+                GameObject cutCanvasGo = CreateWorldCanvas("CutZonesCanvas", cutRootGo.transform, new Vector2(200f, 130f), 0.001f);
+                cutCanvasGo.transform.localPosition = new Vector3(0f, 0.095f, 0f);
+                cutCanvasGo.transform.localEulerAngles = new Vector3(65f, 180f, 0f);
                 cutVisual.CutZonesCanvasRect = cutCanvasGo.GetComponent<RectTransform>();
 
                 GameObject slicesGo = new GameObject("Slices");
@@ -256,7 +256,7 @@ namespace CentauriCore.Blackjack
                 slicesRt.offsetMin = Vector2.zero;
                 slicesRt.offsetMax = Vector2.zero;
 
-                VerticalLayoutGroup slicesLayout = slicesGo.AddComponent<VerticalLayoutGroup>();
+                HorizontalLayoutGroup slicesLayout = slicesGo.AddComponent<HorizontalLayoutGroup>();
                 slicesLayout.childControlWidth = true;
                 slicesLayout.childControlHeight = true;
                 slicesLayout.childForceExpandWidth = true;
@@ -266,9 +266,6 @@ namespace CentauriCore.Blackjack
                 for (int pct = 10; pct <= 90; pct += 10)
                 {
                     bool isMiddle = pct == 50;
-                    Color sliceColor = isMiddle
-                        ? new Color(0.22f, 0.85f, 0.42f, 0.28f)
-                        : new Color(1f, 0.9f, 0.25f, 0.08f);
                     string sliceLabel = isMiddle ? "CUT" : "";
                     Button sliceBtn = CreateUdonButton(
                         "Cut" + pct,
@@ -277,10 +274,18 @@ namespace CentauriCore.Blackjack
                         sliceLabel,
                         16,
                         Vector2.zero,
-                        new Vector2(120f, 10f),
-                        sliceColor,
+                        new Vector2(20f, 130f),
+                        Color.white,
                         cutVisualUdon,
                         "_Cut" + pct);
+                    ColorBlock cb = sliceBtn.colors;
+                    cb.normalColor = isMiddle
+                        ? new Color(0.22f, 0.85f, 0.42f, 0.25f)
+                        : new Color(1f, 0.92f, 0.35f, 0.08f);
+                    cb.highlightedColor = new Color(0.25f, 0.95f, 0.45f, 0.55f);
+                    cb.pressedColor = new Color(0.15f, 0.85f, 0.35f, 0.80f);
+                    cb.selectedColor = new Color(0.25f, 0.95f, 0.45f, 0.45f);
+                    sliceBtn.colors = cb;
                     TextMeshProUGUI sliceTmp = sliceBtn.GetComponentInChildren<TextMeshProUGUI>();
                     if (sliceTmp != null) sliceTmp.raycastTarget = false;
                 }
@@ -289,12 +294,12 @@ namespace CentauriCore.Blackjack
                     "CutPrompt",
                     cutCanvasGo.transform,
                     font,
-                    "CUT THE DECK\nClick middle of stack",
+                    "CUT THE DECK\nClick between cards (left to right)",
                     18,
                     FontStyles.Bold,
                     TextAlignmentOptions.Center,
                     new Vector2(0f, 34f),
-                    new Vector2(260f, 52f),
+                    new Vector2(320f, 52f),
                     new Color(1f, 0.90f, 0.42f));
                 cutPrompt.rectTransform.anchorMin = new Vector2(0.5f, 1f);
                 cutPrompt.rectTransform.anchorMax = new Vector2(0.5f, 1f);
