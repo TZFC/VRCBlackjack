@@ -38,6 +38,7 @@ namespace CentauriCore.Blackjack
         private const string PLAYER_ACTION_SCRIPT = "Assets/VRCBlackjack/Scripts/PlayerActionUI.cs";
         private const string CUT_DECK_VISUAL_SCRIPT = "Assets/VRCBlackjack/Scripts/CutDeckVisual.cs";
         private const string COUNT_INDICATOR_SCRIPT = "Assets/VRCBlackjack/Scripts/CountIndicatorUI.cs";
+        private const string STRATEGY_WALL_SCRIPT = "Assets/VRCBlackjack/Scripts/StrategyWallUI.cs";
         private const string HOLE_CARD_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Card Prefabs/Card Meshes/Empty Card.prefab";
 
         [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
@@ -47,7 +48,8 @@ namespace CentauriCore.Blackjack
                 !EnsureProgramAsset<RulesPanelUI>(RULES_PANEL_SCRIPT) ||
                 !EnsureProgramAsset<PlayerActionUI>(PLAYER_ACTION_SCRIPT) ||
                 !EnsureProgramAsset<CutDeckVisual>(CUT_DECK_VISUAL_SCRIPT) ||
-                !EnsureProgramAsset<CountIndicatorUI>(COUNT_INDICATOR_SCRIPT))
+                !EnsureProgramAsset<CountIndicatorUI>(COUNT_INDICATOR_SCRIPT) ||
+                !EnsureProgramAsset<StrategyWallUI>(STRATEGY_WALL_SCRIPT))
             {
                 Debug.LogError("[VRCBlackjack] Aborting prefab setup because one or more UdonSharp program assets are missing or failed to compile. Check Console for U# errors.");
                 return;
@@ -520,6 +522,8 @@ namespace CentauriCore.Blackjack
                     new Vector2(0f, -88f), new Vector2(240f, 44f), new Color(0.20f, 0.46f, 0.70f), countUdon, nameof(CountIndicatorUI._ToggleShowCounts));
                 countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
 
+                BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
+
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             }
             finally
@@ -773,6 +777,199 @@ namespace CentauriCore.Blackjack
             buttonsOut.Add(addBtn);
 
             return val;
+        }
+
+        private static void BuildStrategyWallCanvas(Transform blackjackRoot, TMP_FontAsset font, BlackjackRulesManager rulesManager, DeckManager deck)
+        {
+            Transform oldWall = blackjackRoot.Find("StrategyWallCanvas");
+            if (oldWall != null)
+            {
+                Object.DestroyImmediate(oldWall.gameObject);
+            }
+
+            GameObject wallCanvasGo = CreateWorldCanvas("StrategyWallCanvas", blackjackRoot, new Vector2(2200f, 1360f), 0.001f);
+            wallCanvasGo.transform.localPosition = new Vector3(0f, 1.88f, -1.75f);
+            wallCanvasGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            StrategyWallUI wallUI = wallCanvasGo.AddUdonSharpComponent<StrategyWallUI>();
+            wallUI.RulesManager = rulesManager;
+            wallUI.Deck = deck;
+            UdonBehaviour wallUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(wallUI);
+
+            // Toggle bar stays always clickable even when the chart wall itself is hidden locally
+            Button toggleBtn = CreateUdonButton("ToggleStrategyWallBtn", wallCanvasGo.transform, font, "HIDE STRATEGY CHART", 22,
+                new Vector2(0f, -640f), new Vector2(380f, 56f), new Color(0.20f, 0.46f, 0.70f), wallUdon, nameof(StrategyWallUI._ToggleVisibility));
+            wallUI.ToggleButtonLabel = toggleBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            GameObject wallContent = new GameObject("WallContentRoot");
+            wallContent.transform.SetParent(wallCanvasGo.transform, false);
+            RectTransform contentRt = wallContent.AddComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0.5f, 0.5f);
+            contentRt.anchorMax = new Vector2(0.5f, 0.5f);
+            contentRt.sizeDelta = new Vector2(2200f, 1280f);
+            contentRt.anchoredPosition = Vector2.zero;
+            wallUI.WallContentRoot = wallContent;
+
+            // Back-facing solid wall panel so the wall looks finished from behind the table as well
+            GameObject backWall = CreatePanel("WallBack", wallContent.transform, new Vector2(2200f, 1280f), new Color(0.04f, 0.06f, 0.05f, 1f));
+            backWall.transform.localPosition = new Vector3(0f, 40f, 6f);
+            backWall.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            backWall.GetComponent<Image>().raycastTarget = false;
+
+            GameObject wallPanel = CreatePanel("WallPanel", wallContent.transform, new Vector2(2200f, 1280f), new Color(0.05f, 0.08f, 0.07f, 0.97f));
+            wallPanel.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 40f);
+            wallPanel.GetComponent<Image>().raycastTarget = false;
+
+            CreateText("Title", wallPanel.transform, font, "BASIC STRATEGY & COUNT DEVIATIONS", 36, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(0f, 590f), new Vector2(1600f, 46f), new Color(1f, 0.86f, 0.38f)).raycastTarget = false;
+
+            wallUI.HeaderInfoLabel = CreateText("HeaderInfo", wallPanel.transform, font, "Rule: Classic (S17, DAS, LS, 6D)  |  TC: 0.0  |  Ins/Even$: NO", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(0f, 538f), new Vector2(2040f, 34f), new Color(0.62f, 0.95f, 0.68f));
+            wallUI.HeaderInfoLabel.raycastTarget = false;
+
+            // Color-coded legend matching exact chart cell colors
+            BuildLegendBadge(wallPanel.transform, font, "H = Hit", new Vector2(-650f, 488f), BlackjackStrategyAdvisor.CELL_HIT);
+            BuildLegendBadge(wallPanel.transform, font, "S = Stand", new Vector2(-390f, 488f), BlackjackStrategyAdvisor.CELL_STAND);
+            BuildLegendBadge(wallPanel.transform, font, "D = Double", new Vector2(-130f, 488f), BlackjackStrategyAdvisor.CELL_DOUBLE);
+            BuildLegendBadge(wallPanel.transform, font, "Y = Split", new Vector2(130f, 488f), BlackjackStrategyAdvisor.CELL_SPLIT_YES);
+            BuildLegendBadge(wallPanel.transform, font, "N = Don't Split", new Vector2(390f, 488f), BlackjackStrategyAdvisor.CELL_SPLIT_NO);
+            BuildLegendBadge(wallPanel.transform, font, "SUR = Surrender", new Vector2(650f, 488f), BlackjackStrategyAdvisor.CELL_SURRENDER);
+
+            Image[] backgrounds = new Image[290];
+            TextMeshProUGUI[] labels = new TextMeshProUGUI[290];
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+
+            string[] upcardHeaders = { "2", "3", "4", "5", "6", "7", "8", "9", "10", "A" };
+            string[] hardRowNames = { "17+", "16", "15", "14", "13", "12", "11", "10", "9", "8", "5-7" };
+            string[] softRowNames = { "A,9", "A,8", "A,7", "A,6", "A,5", "A,4", "A,3", "A,2" };
+            string[] pairRowNames = { "A,A", "10,10", "9,9", "8,8", "7,7", "6,6", "5,5", "4,4", "3,3", "2,2" };
+
+            float colStep = 84f;
+
+            // Left Table: Hard Totals (11 rows x 10 cols -> indices 0..109)
+            float leftLabelX = -970f;
+            float leftStartX = -865f;
+            CreateText("HardTitle", wallPanel.transform, font, "HARD TOTALS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(-530f, 428f), new Vector2(500f, 32f), new Color(1f, 0.86f, 0.38f)).raycastTarget = false;
+            CreateText("HardCorner", wallPanel.transform, font, "P \\ D", 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(leftLabelX, 382f), new Vector2(96f, 34f), new Color(0.82f, 0.88f, 0.85f)).raycastTarget = false;
+
+            for (int c = 0; c < 10; c++)
+            {
+                CreateText("HardCol_" + upcardHeaders[c], wallPanel.transform, font, upcardHeaders[c], 20, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(leftStartX + c * colStep, 382f), new Vector2(78f, 34f), new Color(0.85f, 0.92f, 0.98f)).raycastTarget = false;
+            }
+
+            for (int r = 0; r < 11; r++)
+            {
+                float y = 326f - r * 80f;
+                int hardTotal = r <= 9 ? (17 - r) : 6;
+                CreateText("HardRow_" + hardRowNames[r], wallPanel.transform, font, hardRowNames[r], 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(leftLabelX, y), new Vector2(96f, 72f), new Color(0.92f, 0.94f, 0.92f)).raycastTarget = false;
+
+                for (int c = 0; c < 10; c++)
+                {
+                    int idx = r * 10 + c;
+                    int code = BlackjackStrategyAdvisor.GetHardCellCode(hardTotal, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
+                    CreateStrategyCell(wallPanel.transform, font, "HardCell_" + r + "_" + c, new Vector2(leftStartX + c * colStep, y), new Vector2(78f, 72f), 24, code, out backgrounds[idx], out labels[idx]);
+                }
+            }
+
+            // Right Top Table: Soft Totals (8 rows x 10 cols -> indices 110..189)
+            float rightLabelX = 90f;
+            float rightStartX = 195f;
+            CreateText("SoftTitle", wallPanel.transform, font, "SOFT TOTALS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(530f, 428f), new Vector2(500f, 32f), new Color(1f, 0.86f, 0.38f)).raycastTarget = false;
+            CreateText("SoftCorner", wallPanel.transform, font, "P \\ D", 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(rightLabelX, 392f), new Vector2(96f, 30f), new Color(0.82f, 0.88f, 0.85f)).raycastTarget = false;
+
+            for (int c = 0; c < 10; c++)
+            {
+                CreateText("SoftCol_" + upcardHeaders[c], wallPanel.transform, font, upcardHeaders[c], 19, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(rightStartX + c * colStep, 392f), new Vector2(78f, 30f), new Color(0.85f, 0.92f, 0.98f)).raycastTarget = false;
+            }
+
+            for (int r = 0; r < 8; r++)
+            {
+                float y = 350f - r * 52f;
+                int otherRank = BlackjackCard.RANK_9 - r;
+                CreateText("SoftRow_" + softRowNames[r], wallPanel.transform, font, softRowNames[r], 20, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(rightLabelX, y), new Vector2(96f, 46f), new Color(0.92f, 0.94f, 0.92f)).raycastTarget = false;
+
+                for (int c = 0; c < 10; c++)
+                {
+                    int idx = 110 + r * 10 + c;
+                    int code = BlackjackStrategyAdvisor.GetSoftCellCode(otherRank, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
+                    CreateStrategyCell(wallPanel.transform, font, "SoftCell_" + r + "_" + c, new Vector2(rightStartX + c * colStep, y), new Vector2(78f, 46f), 20, code, out backgrounds[idx], out labels[idx]);
+                }
+            }
+
+            // Right Bottom Table: Pair Splits (10 rows x 10 cols -> indices 190..289)
+            CreateText("PairTitle", wallPanel.transform, font, "PAIR SPLITS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(530f, -68f), new Vector2(500f, 32f), new Color(1f, 0.86f, 0.38f)).raycastTarget = false;
+            CreateText("PairCorner", wallPanel.transform, font, "PAIR \\ D", 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(rightLabelX, -102f), new Vector2(96f, 30f), new Color(0.82f, 0.88f, 0.85f)).raycastTarget = false;
+
+            for (int c = 0; c < 10; c++)
+            {
+                CreateText("PairCol_" + upcardHeaders[c], wallPanel.transform, font, upcardHeaders[c], 19, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(rightStartX + c * colStep, -102f), new Vector2(78f, 30f), new Color(0.85f, 0.92f, 0.98f)).raycastTarget = false;
+            }
+
+            for (int r = 0; r < 10; r++)
+            {
+                float y = -146f - r * 50f;
+                int pairRank = r == 0 ? BlackjackCard.RANK_ACE : (BlackjackCard.RANK_10 - (r - 1));
+                CreateText("PairRow_" + pairRowNames[r], wallPanel.transform, font, pairRowNames[r], 20, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(rightLabelX, y), new Vector2(96f, 44f), new Color(0.92f, 0.94f, 0.92f)).raycastTarget = false;
+
+                for (int c = 0; c < 10; c++)
+                {
+                    int idx = 190 + r * 10 + c;
+                    int code = BlackjackStrategyAdvisor.GetPairCellCode(pairRank, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
+                    CreateStrategyCell(wallPanel.transform, font, "PairCell_" + r + "_" + c, new Vector2(rightStartX + c * colStep, y), new Vector2(78f, 44f), 20, code, out backgrounds[idx], out labels[idx]);
+                }
+            }
+
+            wallUI.CellBackgrounds = backgrounds;
+            wallUI.CellLabels = labels;
+        }
+
+        private static void BuildLegendBadge(Transform parent, TMP_FontAsset font, string label, Vector2 pos, int cellCode)
+        {
+            Color bgColor = StrategyWallUI.GetCellBackgroundColor(cellCode);
+            Color fgColor = cellCode == BlackjackStrategyAdvisor.CELL_SURRENDER ? Color.white : new Color(0.08f, 0.08f, 0.08f, 1f);
+
+            GameObject go = CreatePanel("Legend_" + cellCode, parent, new Vector2(230f, 36f), bgColor);
+            go.GetComponent<RectTransform>().anchoredPosition = pos;
+            go.GetComponent<Image>().raycastTarget = false;
+
+            CreateText("Text", go.transform, font, label, 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                Vector2.zero, new Vector2(220f, 34f), fgColor).raycastTarget = false;
+        }
+
+        private static void CreateStrategyCell(
+            Transform parent,
+            TMP_FontAsset font,
+            string name,
+            Vector2 pos,
+            Vector2 size,
+            float fontSize,
+            int code,
+            out Image bgOut,
+            out TextMeshProUGUI labelOut)
+        {
+            Color bgColor = StrategyWallUI.GetCellBackgroundColor(code);
+            Color fgColor = code == BlackjackStrategyAdvisor.CELL_SURRENDER ? Color.white : new Color(0.08f, 0.08f, 0.08f, 1f);
+
+            GameObject go = CreatePanel(name, parent, size, bgColor);
+            go.GetComponent<RectTransform>().anchoredPosition = pos;
+            bgOut = go.GetComponent<Image>();
+            bgOut.raycastTarget = false;
+
+            labelOut = CreateText("Label", go.transform, font, BlackjackStrategyAdvisor.GetCellText(code), fontSize, FontStyles.Bold, TextAlignmentOptions.Center,
+                Vector2.zero, size, fgColor);
+            labelOut.raycastTarget = false;
         }
     }
 }

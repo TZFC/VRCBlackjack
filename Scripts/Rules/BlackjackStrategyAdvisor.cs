@@ -430,5 +430,118 @@ namespace CentauriCore.Blackjack
             }
             return desired;
         }
+
+        // --- Cheat-Sheet Wall Cell Queries (0=H, 1=S, 2=D, 3=Y, 4=N, 5=SUR) ---
+
+        public const int CELL_HIT = 0;
+        public const int CELL_STAND = 1;
+        public const int CELL_DOUBLE = 2;
+        public const int CELL_SPLIT_YES = 3;
+        public const int CELL_SPLIT_NO = 4;
+        public const int CELL_SURRENDER = 5;
+
+        public static string GetCellText(int cellCode)
+        {
+            if (cellCode == CELL_STAND) return "S";
+            if (cellCode == CELL_DOUBLE) return "D";
+            if (cellCode == CELL_SPLIT_YES) return "Y";
+            if (cellCode == CELL_SPLIT_NO) return "N";
+            if (cellCode == CELL_SURRENDER) return "SUR";
+            return "H";
+        }
+
+        public static int GetDealerUpcardIndexForColumn(int col)
+        {
+            if (col >= 0 && col <= 8)
+            {
+                return BlackjackCard.MakeCardIndex(BlackjackCard.RANK_2 + col, BlackjackCard.SUIT_SPADES);
+            }
+            return BlackjackCard.MakeCardIndex(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_SPADES);
+        }
+
+        public static int GetHardCellCode(int hardTotal, int dealerUpcardIndex, int[] rules, float trueCount)
+        {
+            if (rules == null) return CELL_HIT;
+
+            int[] cards = MakeRepresentativeHardHand(hardTotal);
+            if (rules[BlackjackRuleConfig.RULE_SURRENDER] == BlackjackRuleConfig.SURRENDER_EARLY &&
+                BlackjackRulesEngine.CanSurrender(cards, 0, 2, false, false, false, false, dealerUpcardIndex, true, rules) &&
+                GetBestEarlySurrenderAction(cards, 0, 2, dealerUpcardIndex, rules, trueCount) == ACTION_SURRENDER)
+            {
+                return CELL_SURRENDER;
+            }
+
+            bool canDouble = BlackjackRulesEngine.CanDouble(cards, 0, 2, false, false, false, false, false, 20, 20, false, rules);
+            bool canLateSurr = BlackjackRulesEngine.CanSurrender(cards, 0, 2, false, false, false, false, dealerUpcardIndex, false, rules);
+
+            int action = GetBestTurnAction(cards, 0, 2, dealerUpcardIndex, rules, trueCount, true, true, canDouble, false, canLateSurr);
+            if (action == ACTION_STAND) return CELL_STAND;
+            if (action == ACTION_DOUBLE) return CELL_DOUBLE;
+            if (action == ACTION_SURRENDER) return CELL_SURRENDER;
+            return CELL_HIT;
+        }
+
+        public static int GetSoftCellCode(int otherRank, int dealerUpcardIndex, int[] rules, float trueCount)
+        {
+            if (rules == null) return CELL_HIT;
+
+            int rank = otherRank < BlackjackCard.RANK_2 ? BlackjackCard.RANK_2 : (otherRank > BlackjackCard.RANK_9 ? BlackjackCard.RANK_9 : otherRank);
+            int[] cards = new int[2];
+            cards[0] = BlackjackCard.MakeCardIndex(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_SPADES);
+            cards[1] = BlackjackCard.MakeCardIndex(rank, BlackjackCard.SUIT_HEARTS);
+
+            bool canDouble = BlackjackRulesEngine.CanDouble(cards, 0, 2, false, false, false, false, false, 20, 20, false, rules);
+            int action = GetBestTurnAction(cards, 0, 2, dealerUpcardIndex, rules, trueCount, true, true, canDouble, false, false);
+            if (action == ACTION_STAND) return CELL_STAND;
+            if (action == ACTION_DOUBLE) return CELL_DOUBLE;
+            return CELL_HIT;
+        }
+
+        public static int GetPairCellCode(int pairRank, int dealerUpcardIndex, int[] rules, float trueCount)
+        {
+            if (rules == null) return CELL_SPLIT_NO;
+
+            int[] cards = new int[2];
+            cards[0] = BlackjackCard.MakeCardIndex(pairRank, BlackjackCard.SUIT_SPADES);
+            cards[1] = BlackjackCard.MakeCardIndex(pairRank, BlackjackCard.SUIT_HEARTS);
+
+            if (rules[BlackjackRuleConfig.RULE_SURRENDER] == BlackjackRuleConfig.SURRENDER_EARLY &&
+                BlackjackRulesEngine.CanSurrender(cards, 0, 2, false, false, false, false, dealerUpcardIndex, true, rules) &&
+                GetBestEarlySurrenderAction(cards, 0, 2, dealerUpcardIndex, rules, trueCount) == ACTION_SURRENDER)
+            {
+                return CELL_SURRENDER;
+            }
+
+            bool canDouble = BlackjackRulesEngine.CanDouble(cards, 0, 2, false, false, false, false, false, 20, 20, false, rules);
+            bool canSplit = BlackjackRulesEngine.CanSplit(cards, 0, 2, false, 1, false, false, false, 20, 20, false, rules);
+            bool canLateSurr = BlackjackRulesEngine.CanSurrender(cards, 0, 2, false, false, false, false, dealerUpcardIndex, false, rules);
+
+            int action = GetBestTurnAction(cards, 0, 2, dealerUpcardIndex, rules, trueCount, true, true, canDouble, canSplit, canLateSurr);
+            if (action == ACTION_SPLIT) return CELL_SPLIT_YES;
+            if (action == ACTION_SURRENDER) return CELL_SURRENDER;
+            return CELL_SPLIT_NO;
+        }
+
+        private static int[] MakeRepresentativeHardHand(int hardTotal)
+        {
+            int[] cards = new int[2];
+            int r1;
+            int r2;
+            if (hardTotal >= 17) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_7; }
+            else if (hardTotal == 16) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_6; }
+            else if (hardTotal == 15) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_5; }
+            else if (hardTotal == 14) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_4; }
+            else if (hardTotal == 13) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_3; }
+            else if (hardTotal == 12) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_2; }
+            else if (hardTotal == 11) { r1 = BlackjackCard.RANK_6; r2 = BlackjackCard.RANK_5; }
+            else if (hardTotal == 10) { r1 = BlackjackCard.RANK_6; r2 = BlackjackCard.RANK_4; }
+            else if (hardTotal == 9) { r1 = BlackjackCard.RANK_5; r2 = BlackjackCard.RANK_4; }
+            else if (hardTotal == 8) { r1 = BlackjackCard.RANK_5; r2 = BlackjackCard.RANK_3; }
+            else { r1 = BlackjackCard.RANK_4; r2 = BlackjackCard.RANK_2; }
+
+            cards[0] = BlackjackCard.MakeCardIndex(r1, BlackjackCard.SUIT_SPADES);
+            cards[1] = BlackjackCard.MakeCardIndex(r2, BlackjackCard.SUIT_HEARTS);
+            return cards;
+        }
     }
 }

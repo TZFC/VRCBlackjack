@@ -820,6 +820,49 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual(-1, BlackjackRulesEngine.FindNextUnfinishedHand(4, flags, 0, FINISHED));
         }
 
+        [Test]
+        public void StrategyWall_CellsReflectRulesAndTrueCountDeviations()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int tenCol = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(8);  // 10
+            int sixCol = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(4);  // 6
+            int twoCol = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(0);  // 2
+            int aceCol = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(9);  // Ace
+
+            // Hard 16 vs 10 (Classic Late Surrender ON): SUR at TC 0; with Surrender OFF: Hit at TC -1, Stand at TC 0 (I18 #2)
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetHardCellCode(16, tenCol, classic, 0f));
+            Assert.AreEqual("SUR", BlackjackStrategyAdvisor.GetCellText(BlackjackStrategyAdvisor.CELL_SURRENDER));
+
+            int[] noSurr = BlackjackRuleConfig.CloneRules(classic);
+            noSurr[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_NONE;
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_HIT, BlackjackStrategyAdvisor.GetHardCellCode(16, tenCol, noSurr, -1f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_STAND, BlackjackStrategyAdvisor.GetHardCellCode(16, tenCol, noSurr, 0f));
+
+            // Hard 12 vs 2 (I18 #8): Hit at TC 0 -> "H", Stand at TC +3 -> "S"
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_HIT, BlackjackStrategyAdvisor.GetHardCellCode(12, twoCol, classic, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_STAND, BlackjackStrategyAdvisor.GetHardCellCode(12, twoCol, classic, 3f));
+
+            // Soft A,8 (Soft 19) vs 6: S17 stands at TC 0, doubles at TC +1; H17 doubles at TC 0
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_STAND, BlackjackStrategyAdvisor.GetSoftCellCode(BlackjackCard.RANK_8, sixCol, classic, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_DOUBLE, BlackjackStrategyAdvisor.GetSoftCellCode(BlackjackCard.RANK_8, sixCol, classic, 1f));
+            int[] vegas = BlackjackRuleConfig.CreateVegasRules();
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_DOUBLE, BlackjackStrategyAdvisor.GetSoftCellCode(BlackjackCard.RANK_8, sixCol, vegas, 0f));
+
+            // Pair 10,10 vs 6 (I18 #5): N at TC 0 -> "N", Y at TC +4 -> "Y"
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SPLIT_NO, BlackjackStrategyAdvisor.GetPairCellCode(BlackjackCard.RANK_10, sixCol, classic, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SPLIT_YES, BlackjackStrategyAdvisor.GetPairCellCode(BlackjackCard.RANK_10, sixCol, classic, 4f));
+
+            // Pair 8,8 vs Ace: Classic S17 splits (Y), H17 late surrenders (SUR)
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SPLIT_YES, BlackjackStrategyAdvisor.GetPairCellCode(BlackjackCard.RANK_8, aceCol, classic, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetPairCellCode(BlackjackCard.RANK_8, aceCol, vegas, 0f));
+
+            // Early Surrender shows Hard 6 and Hard 12 vs Ace as SUR
+            int[] early = BlackjackRuleConfig.CloneRules(classic);
+            early[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_EARLY;
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetHardCellCode(6, aceCol, early, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetHardCellCode(12, aceCol, early, 0f));
+        }
+
         #endregion
     }
 }
