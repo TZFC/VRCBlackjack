@@ -32,10 +32,21 @@ namespace CentauriCore.Blackjack
         private const string BLACKJACK_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Internal DO NOT TOUCH/Blackjack.prefab";
         private const string PLAYER0_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Internal DO NOT TOUCH/Player 0.prefab";
         private const string FONT_PATH = "Assets/VRCBlackjack/Fonts/LiberationSans SDF.asset";
+        private const string RULES_MANAGER_SCRIPT = "Assets/VRCBlackjack/Scripts/BlackjackRulesManager.cs";
+        private const string RULES_PANEL_SCRIPT = "Assets/VRCBlackjack/Scripts/RulesPanelUI.cs";
+        private const string PLAYER_ACTION_SCRIPT = "Assets/VRCBlackjack/Scripts/PlayerActionUI.cs";
 
         [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
         public static void SetupPrefabs()
         {
+            if (!EnsureProgramAsset<BlackjackRulesManager>(RULES_MANAGER_SCRIPT) ||
+                !EnsureProgramAsset<RulesPanelUI>(RULES_PANEL_SCRIPT) ||
+                !EnsureProgramAsset<PlayerActionUI>(PLAYER_ACTION_SCRIPT))
+            {
+                Debug.LogError("[VRCBlackjack] Aborting prefab setup because one or more UdonSharp program assets are missing or failed to compile. Check Console for U# errors.");
+                return;
+            }
+
             TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FONT_PATH);
 
             SetupPlayerPrefab(PLAYER0_PREFAB_PATH, font);
@@ -44,6 +55,46 @@ namespace CentauriCore.Blackjack
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[VRCBlackjack] Successfully updated Blackjack.prefab and Player 0.prefab with Rules & Action UI.");
+        }
+
+        private static bool EnsureProgramAsset<T>(string scriptPath) where T : UdonSharpBehaviour
+        {
+            UdonSharpProgramAsset programAsset = UdonSharpEditorUtility.GetUdonSharpProgramAsset(typeof(T));
+            if (programAsset == null)
+            {
+                MonoScript monoScript = AssetDatabase.LoadAssetAtPath<MonoScript>(scriptPath);
+                if (monoScript == null)
+                {
+                    Debug.LogError($"[VRCBlackjack] Could not find MonoScript at {scriptPath}");
+                    return false;
+                }
+
+                string assetPath = System.IO.Path.ChangeExtension(scriptPath, ".asset");
+                programAsset = AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(assetPath);
+                if (programAsset == null)
+                {
+                    programAsset = ScriptableObject.CreateInstance<UdonSharpProgramAsset>();
+                    programAsset.sourceCsScript = monoScript;
+                    AssetDatabase.CreateAsset(programAsset, assetPath);
+                }
+                else if (programAsset.sourceCsScript == null)
+                {
+                    programAsset.sourceCsScript = monoScript;
+                    EditorUtility.SetDirty(programAsset);
+                }
+
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                UdonSharpProgramAsset.CompileAllCsPrograms(true);
+
+                programAsset = UdonSharpEditorUtility.GetUdonSharpProgramAsset(typeof(T));
+            }
+            else if (programAsset.SerializedProgramAsset == null)
+            {
+                UdonSharpProgramAsset.CompileAllCsPrograms(true);
+            }
+
+            return programAsset != null && programAsset.SerializedProgramAsset != null;
         }
 
         private static void SetupPlayerPrefab(string prefabPath, TMP_FontAsset font)
