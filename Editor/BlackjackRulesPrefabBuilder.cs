@@ -1,0 +1,445 @@
+/*
+Copyright 2022 CentauriCore
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+ */
+
+using System.Collections.Generic;
+using TMPro;
+using UdonSharp;
+using UdonSharpEditor;
+using UnityEditor;
+using UnityEditor.Events;
+using UnityEngine;
+using UnityEngine.UI;
+using VRC.SDK3.Components;
+using VRC.Udon;
+
+namespace CentauriCore.Blackjack
+{
+    public static class BlackjackRulesPrefabBuilder
+    {
+        private const string BLACKJACK_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Internal DO NOT TOUCH/Blackjack.prefab";
+        private const string PLAYER0_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Internal DO NOT TOUCH/Player 0.prefab";
+        private const string FONT_PATH = "Assets/VRCBlackjack/Fonts/LiberationSans SDF.asset";
+
+        [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
+        public static void SetupPrefabs()
+        {
+            TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FONT_PATH);
+
+            SetupPlayerPrefab(PLAYER0_PREFAB_PATH, font);
+            SetupBlackjackPrefab(BLACKJACK_PREFAB_PATH, font);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[VRCBlackjack] Successfully updated Blackjack.prefab and Player 0.prefab with Rules & Action UI.");
+        }
+
+        private static void SetupPlayerPrefab(string prefabPath, TMP_FontAsset font)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
+            if (root == null)
+            {
+                Debug.LogError($"Could not load prefab at {prefabPath}");
+                return;
+            }
+
+            try
+            {
+                Player player = root.GetComponent<Player>();
+                if (player == null)
+                {
+                    Debug.LogError("Player component not found on Player 0.prefab root.");
+                    return;
+                }
+
+                Transform existingCanvas = root.transform.Find("PlayerActionCanvas");
+                if (existingCanvas != null)
+                {
+                    Object.DestroyImmediate(existingCanvas.gameObject);
+                }
+
+                GameObject canvasGo = CreateWorldCanvas("PlayerActionCanvas", root.transform, new Vector2(540f, 220f), 0.0008f);
+                canvasGo.transform.localPosition = new Vector3(0f, 1.02f, -0.45f);
+                canvasGo.transform.localRotation = Quaternion.Euler(25f, 0f, 0f);
+
+                GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(540f, 220f), new Color(0.08f, 0.14f, 0.10f, 0.92f));
+
+                PlayerActionUI actionUI = canvasGo.AddUdonSharpComponent<PlayerActionUI>();
+                actionUI.PlayerController = player;
+                actionUI.PanelRoot = panel;
+                player.ActionUI = actionUI;
+
+                UdonBehaviour playerUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(player);
+
+                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", panel.transform, font, "", 24, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, 78f), new Vector2(500f, 34f), new Color(1f, 0.88f, 0.45f));
+
+                actionUI.HandsSummaryLabel = CreateText("HandsSummary", panel.transform, font, "", 20, FontStyles.Normal, TextAlignmentOptions.Center,
+                    new Vector2(0f, 44f), new Vector2(500f, 30f), Color.white);
+
+                actionUI.DoubleButton = CreateUdonButton("DoubleBtn", panel.transform, font, "DOUBLE", 20,
+                    new Vector2(-145f, -15f), new Vector2(180f, 52f), new Color(0.18f, 0.45f, 0.72f), playerUdon, nameof(Player.DoubleDown));
+
+                actionUI.SurrenderButton = CreateUdonButton("SurrenderBtn", panel.transform, font, "SURRENDER", 20,
+                    new Vector2(145f, -15f), new Vector2(180f, 52f), new Color(0.62f, 0.24f, 0.24f), playerUdon, nameof(Player.Surrender));
+
+                actionUI.DeclineEarlySurrenderButton = CreateUdonButton("DeclineEarlySurrBtn", panel.transform, font, "PLAY HAND", 18,
+                    new Vector2(-145f, -15f), new Vector2(180f, 52f), new Color(0.22f, 0.55f, 0.30f), playerUdon, nameof(Player.DeclineEarlySurrender));
+
+                actionUI.InsuranceYesButton = CreateUdonButton("InsuranceYesBtn", panel.transform, font, "INSURANCE", 18,
+                    new Vector2(-145f, -75f), new Vector2(180f, 46f), new Color(0.68f, 0.50f, 0.14f), playerUdon, nameof(Player.TakeInsurance));
+                actionUI.InsuranceYesLabel = actionUI.InsuranceYesButton.GetComponentInChildren<TextMeshProUGUI>();
+
+                actionUI.InsuranceNoButton = CreateUdonButton("InsuranceNoBtn", panel.transform, font, "NO INSURANCE", 18,
+                    new Vector2(145f, -75f), new Vector2(180f, 46f), new Color(0.32f, 0.32f, 0.35f), playerUdon, nameof(Player.DeclineInsurance));
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        private static void SetupBlackjackPrefab(string prefabPath, TMP_FontAsset font)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
+            if (root == null)
+            {
+                Debug.LogError($"Could not load prefab at {prefabPath}");
+                return;
+            }
+
+            try
+            {
+                Controller controller = root.GetComponentInChildren<Controller>(true);
+                DeckManager deck = root.GetComponentInChildren<DeckManager>(true);
+                if (controller == null || deck == null)
+                {
+                    Debug.LogError("Controller or DeckManager not found inside Blackjack.prefab.");
+                    return;
+                }
+
+                BlackjackRulesManager rulesManager = root.GetComponentInChildren<BlackjackRulesManager>(true);
+                if (rulesManager == null)
+                {
+                    GameObject mgrGo = new GameObject("Rules Manager");
+                    mgrGo.transform.SetParent(root.transform, false);
+                    rulesManager = mgrGo.AddUdonSharpComponent<BlackjackRulesManager>();
+                }
+
+                rulesManager.GameController = controller;
+                rulesManager.Deck = deck;
+                controller.RulesManager = rulesManager;
+                deck.RulesManager = rulesManager;
+                deck.GameController = controller;
+
+                Transform existingCanvas = root.transform.Find("RulesPanelCanvas");
+                if (existingCanvas != null)
+                {
+                    Object.DestroyImmediate(existingCanvas.gameObject);
+                }
+
+                GameObject canvasGo = CreateWorldCanvas("RulesPanelCanvas", root.transform, new Vector2(960f, 740f), 0.001f);
+                canvasGo.transform.localPosition = new Vector3(1.18f, 1.25f, -0.30f);
+                canvasGo.transform.localRotation = Quaternion.Euler(10f, -28f, 0f);
+
+                GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(960f, 740f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
+
+                RulesPanelUI rulesUI = canvasGo.AddUdonSharpComponent<RulesPanelUI>();
+                rulesUI.RulesManager = rulesManager;
+                rulesUI.GameController = controller;
+                rulesUI.Deck = deck;
+                rulesManager.RulesUI = rulesUI;
+
+                UdonBehaviour rulesUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(rulesManager);
+                List<Button> ruleButtons = new List<Button>();
+
+                // Header
+                CreateText("Title", panel.transform, font, "BLACKJACK RULES & PRESETS", 28, FontStyles.Bold, TextAlignmentOptions.Left,
+                    new Vector2(-210f, 340f), new Vector2(490f, 36f), new Color(1f, 0.86f, 0.38f));
+
+                rulesUI.ActivePresetLabel = CreateText("ActivePreset", panel.transform, font, "Active: Classic", 22, FontStyles.Bold, TextAlignmentOptions.Right,
+                    new Vector2(215f, 340f), new Vector2(470f, 32f), new Color(0.58f, 0.96f, 0.65f));
+
+                rulesUI.SummaryLabel = CreateText("Summary", panel.transform, font, "", 16, FontStyles.Normal, TextAlignmentOptions.Left,
+                    new Vector2(-100f, 310f), new Vector2(710f, 24f), new Color(0.85f, 0.9f, 0.86f));
+
+                rulesUI.ShoeStatusLabel = CreateText("ShoeStatus", panel.transform, font, "Shoe: 312/312", 16, FontStyles.Normal, TextAlignmentOptions.Left,
+                    new Vector2(-270f, 282f), new Vector2(370f, 24f), new Color(0.76f, 0.86f, 0.95f));
+
+                Button reshuffleBtn = CreateUdonButton("ReshuffleBtn", panel.transform, font, "RESHUFFLE SHOE", 16,
+                    new Vector2(345f, 294f), new Vector2(210f, 34f), new Color(0.24f, 0.44f, 0.58f), rulesUdon, nameof(BlackjackRulesManager._ForceReshuffleShoe));
+                ruleButtons.Add(reshuffleBtn);
+
+                // Preset Controls Row
+                rulesUI.ClassicPresetButton = CreateUdonButton("ClassicBtn", panel.transform, font, "CLASSIC", 17,
+                    new Vector2(-385f, 240f), new Vector2(130f, 36f), new Color(0.18f, 0.50f, 0.30f), rulesUdon, nameof(BlackjackRulesManager._SelectClassicPreset));
+
+                rulesUI.VegasPresetButton = CreateUdonButton("VegasBtn", panel.transform, font, "VEGAS", 17,
+                    new Vector2(-245f, 240f), new Vector2(130f, 36f), new Color(0.56f, 0.36f, 0.16f), rulesUdon, nameof(BlackjackRulesManager._SelectVegasPreset));
+
+                CreateUdonButton("PrevPresetBtn", panel.transform, font, "<", 20,
+                    new Vector2(-135f, 240f), new Vector2(46f, 36f), new Color(0.25f, 0.28f, 0.32f), rulesUdon, nameof(BlackjackRulesManager._PrevPreset));
+
+                rulesUI.SelectedPresetLabel = CreateText("SelectedPreset", panel.transform, font, "Classic", 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(-15f, 240f), new Vector2(175f, 32f), Color.white);
+
+                CreateUdonButton("NextPresetBtn", panel.transform, font, ">", 20,
+                    new Vector2(105f, 240f), new Vector2(46f, 36f), new Color(0.25f, 0.28f, 0.32f), rulesUdon, nameof(BlackjackRulesManager._NextPreset));
+
+                rulesUI.LoadPresetButton = CreateUdonButton("LoadPresetBtn", panel.transform, font, "LOAD", 17,
+                    new Vector2(215f, 240f), new Vector2(120f, 36f), new Color(0.20f, 0.46f, 0.70f), rulesUdon, nameof(BlackjackRulesManager._LoadSelectedPreset));
+
+                rulesUI.DeletePresetButton = CreateUdonButton("DeletePresetBtn", panel.transform, font, "DEL", 17,
+                    new Vector2(360f, 240f), new Vector2(120f, 36f), new Color(0.60f, 0.22f, 0.22f), rulesUdon, nameof(BlackjackRulesManager._DeleteSelectedPreset));
+
+                // Save Custom Preset Row
+                rulesUI.PresetNameInput = CreateInputField("PresetNameInput", panel.transform, font, "Enter preset name...",
+                    new Vector2(-145f, 194f), new Vector2(430f, 36f));
+
+                rulesUI.SavePresetButton = CreateUdonButton("SavePresetBtn", panel.transform, font, "SAVE PRESET", 17,
+                    new Vector2(165f, 194f), new Vector2(160f, 36f), new Color(0.22f, 0.56f, 0.34f), rulesUdon, nameof(BlackjackRulesManager._SaveCurrentAsPreset));
+
+                rulesUI.StatusMessageLabel = CreateText("StatusMessage", panel.transform, font, "", 15, FontStyles.Italic, TextAlignmentOptions.Left,
+                    new Vector2(355f, 194f), new Vector2(200f, 32f), new Color(1f, 0.85f, 0.45f));
+
+                // 2-Column Rule Toggles (19 rules)
+                float leftX = -230f;
+                float rightX = 230f;
+                float startY = 136f;
+                float rowStep = 47f;
+
+                rulesUI.Soft17Value = CreateRuleToggleRow(panel.transform, font, "Dealer Soft 17", leftX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDealerSoft17), ruleButtons);
+                rulesUI.ResplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Resplit Aces", leftX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleResplitAces), ruleButtons);
+                rulesUI.DoubleSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Double Split Aces", leftX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplitAces), ruleButtons);
+                rulesUI.HitSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Hit Split Aces", leftX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleHitAfterSplitAces), ruleButtons);
+                rulesUI.SurrenderValue = CreateRuleToggleRow(panel.transform, font, "Surrender", leftX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleSurrender), ruleButtons);
+                rulesUI.SurrenderAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Surrender After Split", leftX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderAfterSplit), ruleButtons);
+                rulesUI.SurrenderVsAceValue = CreateRuleToggleRow(panel.transform, font, "Surrender vs Ace", leftX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderVsAce), ruleButtons);
+                rulesUI.BlackjackPayoutValue = CreateRuleToggleRow(panel.transform, font, "Blackjack Payout", leftX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleBlackjackPayout), ruleButtons);
+                rulesUI.SuitedBlackjackValue = CreateRuleToggleRow(panel.transform, font, "Suited BJ Pays 2:1", leftX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSuitedBlackjack2To1), ruleButtons);
+                rulesUI.DeckCountValue = CreateRuleStepperRow(panel.transform, font, "Deck Count", leftX, startY - 9 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractDeck), nameof(BlackjackRulesManager._AddDeck), ruleButtons);
+
+                rulesUI.DoubleAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Double After Split", rightX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplit), ruleButtons);
+                rulesUI.DoubleRestrictionValue = CreateRuleToggleRow(panel.transform, font, "Double Allowed", rightX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDoubleRestriction), ruleButtons);
+                rulesUI.MaxSplitHandsValue = CreateRuleToggleRow(panel.transform, font, "Max Split Hands", rightX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleMaxSplitHands), ruleButtons);
+                rulesUI.SplitMatchValue = CreateRuleToggleRow(panel.transform, font, "Split Match", rightX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplitExactRankOnly), ruleButtons);
+                rulesUI.DealerPeekValue = CreateRuleToggleRow(panel.transform, font, "Dealer Peek", rightX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDealerPeek), ruleButtons);
+                rulesUI.InsuranceValue = CreateRuleToggleRow(panel.transform, font, "Insurance / Even $", rightX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleInsurance), ruleButtons);
+                rulesUI.FiveCardCharlieValue = CreateRuleToggleRow(panel.transform, font, "5-Card Charlie", rightX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleFiveCardCharlie), ruleButtons);
+                rulesUI.Split21IsBjValue = CreateRuleToggleRow(panel.transform, font, "Split 21 is BJ", rightX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplit21IsBlackjack), ruleButtons);
+                rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons);
+
+                rulesUI.RuleButtons = ruleButtons.ToArray();
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        private static GameObject CreateWorldCanvas(string name, Transform parent, Vector2 size, float scale)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.sizeDelta = size;
+            rt.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+
+            go.AddComponent<CanvasScaler>();
+            go.AddComponent<GraphicRaycaster>();
+            go.AddComponent<VRCUiShape>();
+
+            return go;
+        }
+
+        private static GameObject CreatePanel(string name, Transform parent, Vector2 size, Color color)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.sizeDelta = size;
+            rt.anchoredPosition = Vector2.zero;
+
+            Image img = go.AddComponent<Image>();
+            img.color = color;
+            return go;
+        }
+
+        private static TextMeshProUGUI CreateText(
+            string name,
+            Transform parent,
+            TMP_FontAsset font,
+            string text,
+            float fontSize,
+            FontStyles style,
+            TextAlignmentOptions alignment,
+            Vector2 pos,
+            Vector2 size,
+            Color color)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.sizeDelta = size;
+            rt.anchoredPosition = pos;
+
+            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = style;
+            tmp.alignment = alignment;
+            tmp.color = color;
+            tmp.enableWordWrapping = false;
+            return tmp;
+        }
+
+        private static Button CreateUdonButton(
+            string name,
+            Transform parent,
+            TMP_FontAsset font,
+            string label,
+            float fontSize,
+            Vector2 pos,
+            Vector2 size,
+            Color bgColor,
+            UdonBehaviour targetUdon,
+            string eventName)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.sizeDelta = size;
+            rt.anchoredPosition = pos;
+
+            Image img = go.AddComponent<Image>();
+            img.color = bgColor;
+
+            Button btn = go.AddComponent<Button>();
+            btn.targetGraphic = img;
+
+            if (targetUdon != null && !string.IsNullOrEmpty(eventName))
+            {
+                UnityEventTools.AddStringPersistentListener(btn.onClick, targetUdon.SendCustomEvent, eventName);
+            }
+
+            CreateText("Label", go.transform, font, label, fontSize, FontStyles.Bold, TextAlignmentOptions.Center,
+                Vector2.zero, size, Color.white);
+
+            return btn;
+        }
+
+        private static TMP_InputField CreateInputField(string name, Transform parent, TMP_FontAsset font, string placeholderText, Vector2 pos, Vector2 size)
+        {
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            RectTransform rootRt = root.AddComponent<RectTransform>();
+            rootRt.sizeDelta = size;
+            rootRt.anchoredPosition = pos;
+
+            Image bg = root.AddComponent<Image>();
+            bg.color = new Color(0.14f, 0.16f, 0.18f, 1f);
+
+            GameObject textArea = new GameObject("Text Area");
+            textArea.transform.SetParent(root.transform, false);
+            RectTransform areaRt = textArea.AddComponent<RectTransform>();
+            areaRt.anchorMin = Vector2.zero;
+            areaRt.anchorMax = Vector2.one;
+            areaRt.offsetMin = new Vector2(10f, 4f);
+            areaRt.offsetMax = new Vector2(-10f, -4f);
+            textArea.AddComponent<RectMask2D>();
+
+            TextMeshProUGUI placeholder = CreateText("Placeholder", textArea.transform, font, placeholderText, 17, FontStyles.Italic, TextAlignmentOptions.Left,
+                Vector2.zero, new Vector2(size.x - 20f, size.y - 8f), new Color(0.6f, 0.65f, 0.65f));
+            RectTransform phRt = placeholder.rectTransform;
+            phRt.anchorMin = Vector2.zero;
+            phRt.anchorMax = Vector2.one;
+            phRt.offsetMin = Vector2.zero;
+            phRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI textComp = CreateText("Text", textArea.transform, font, "", 17, FontStyles.Normal, TextAlignmentOptions.Left,
+                Vector2.zero, new Vector2(size.x - 20f, size.y - 8f), Color.white);
+            RectTransform tcRt = textComp.rectTransform;
+            tcRt.anchorMin = Vector2.zero;
+            tcRt.anchorMax = Vector2.one;
+            tcRt.offsetMin = Vector2.zero;
+            tcRt.offsetMax = Vector2.zero;
+
+            TMP_InputField input = root.AddComponent<TMP_InputField>();
+            input.textViewport = areaRt;
+            input.textComponent = textComp;
+            input.placeholder = placeholder;
+            input.characterLimit = BlackjackRuleConfig.MAX_PRESET_NAME_LENGTH;
+            if (font != null) input.fontAsset = font;
+
+            return input;
+        }
+
+        private static TextMeshProUGUI CreateRuleToggleRow(
+            Transform parent,
+            TMP_FontAsset font,
+            string title,
+            float centerX,
+            float centerY,
+            UdonBehaviour targetUdon,
+            string eventName,
+            List<Button> buttonsOut)
+        {
+            CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
+                new Vector2(centerX - 110f, centerY), new Vector2(215f, 36f), new Color(0.92f, 0.94f, 0.92f));
+
+            Button btn = CreateUdonButton(title + "_Btn", parent, font, "...", 16,
+                new Vector2(centerX + 110f, centerY), new Vector2(205f, 36f), new Color(0.18f, 0.30f, 0.24f), targetUdon, eventName);
+            buttonsOut.Add(btn);
+            return btn.GetComponentInChildren<TextMeshProUGUI>();
+        }
+
+        private static TextMeshProUGUI CreateRuleStepperRow(
+            Transform parent,
+            TMP_FontAsset font,
+            string title,
+            float centerX,
+            float centerY,
+            UdonBehaviour targetUdon,
+            string subEvent,
+            string addEvent,
+            List<Button> buttonsOut)
+        {
+            CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
+                new Vector2(centerX - 110f, centerY), new Vector2(215f, 36f), new Color(0.92f, 0.94f, 0.92f));
+
+            Button subBtn = CreateUdonButton(title + "_Sub", parent, font, "-", 20,
+                new Vector2(centerX + 28f, centerY), new Vector2(40f, 36f), new Color(0.28f, 0.32f, 0.34f), targetUdon, subEvent);
+            buttonsOut.Add(subBtn);
+
+            TextMeshProUGUI val = CreateText(title + "_Val", parent, font, "...", 17, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(centerX + 110f, centerY), new Vector2(115f, 36f), Color.white);
+
+            Button addBtn = CreateUdonButton(title + "_Add", parent, font, "+", 20,
+                new Vector2(centerX + 192f, centerY), new Vector2(40f, 36f), new Color(0.28f, 0.32f, 0.34f), targetUdon, addEvent);
+            buttonsOut.Add(addBtn);
+
+            return val;
+        }
+    }
+}

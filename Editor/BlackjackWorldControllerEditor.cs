@@ -156,9 +156,9 @@ namespace CentauriCore.Blackjack
                     GUILayout.Label(new GUIContent("Deck Count", "Set Deck Count!"));
                     tables[i].DeckCount = EditorGUILayout.IntField(tables[i].DeckCount, GUILayout.Width(30));
 
-                    if (tables[i].DeckCount < 2)
+                    if (tables[i].DeckCount < 1)
                     {
-                        tables[i].DeckCount = 2;
+                        tables[i].DeckCount = 1;
                     }
                     
                     GUILayout.Label(new GUIContent("Allow Change", "With this enabled, people can change these settings during runtime!"));
@@ -174,6 +174,12 @@ namespace CentauriCore.Blackjack
                 {
                     AddTable();
                 }
+            }
+
+            GUILayout.Space(5f);
+            if (GUILayout.Button("Setup / Refresh Rules & Action UI on Prefabs"))
+            {
+                BlackjackRulesPrefabBuilder.SetupPrefabs();
             }
 
             if (EditorGUI.EndChangeCheck())
