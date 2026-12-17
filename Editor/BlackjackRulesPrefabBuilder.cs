@@ -21,6 +21,7 @@ using UdonSharpEditor;
 using UnityEditor;
 using UnityEditor.Events;
 using UnityEngine;
+using UnityEngine.Animations;
 using UnityEngine.UI;
 using VRC.SDK3.Components;
 using VRC.Udon;
@@ -121,40 +122,96 @@ namespace CentauriCore.Blackjack
                     Object.DestroyImmediate(existingCanvas.gameObject);
                 }
 
-                GameObject canvasGo = CreateWorldCanvas("PlayerActionCanvas", root.transform, new Vector2(580f, 190f), 0.00055f);
-                canvasGo.transform.localPosition = new Vector3(0f, 0.89f, 1.02f);
-                canvasGo.transform.localRotation = Quaternion.Euler(55f, 180f, 0f);
+                Transform playerUiCanvas = root.transform.Find("Player UI/Player UI Canvas");
+                Transform playerContainer = root.transform.Find("Player UI/Player UI Canvas/Player UI/Player");
+                Transform buttonsContainer = root.transform.Find("Player UI/Player UI Canvas/Player UI/Player/Buttons");
+                Transform standTemplate = buttonsContainer != null ? buttonsContainer.Find("STAND") : null;
 
-                GameObject panel = CreatePanel("Panel", canvasGo.transform, new Vector2(580f, 190f), new Color(0.08f, 0.14f, 0.10f, 0.92f));
+                if (playerUiCanvas == null || playerContainer == null || buttonsContainer == null || standTemplate == null)
+                {
+                    Debug.LogError("[VRCBlackjack] Could not find Player UI/Player UI Canvas/Player UI/Player/Buttons/STAND inside Player 0.prefab.");
+                    return;
+                }
 
-                PlayerActionUI actionUI = canvasGo.AddUdonSharpComponent<PlayerActionUI>();
-                actionUI.PlayerController = player;
-                actionUI.PanelRoot = panel;
-                player.ActionUI = actionUI;
+                // Expand Player UI Canvas raycast bounds (VRCUiShape) to cover the bottom action row & status lines
+                RectTransform canvasRt = playerUiCanvas.GetComponent<RectTransform>();
+                if (canvasRt != null)
+                {
+                    canvasRt.sizeDelta = new Vector2(1250f, 980f);
+                }
+
+                // Remove any prior generated children (idempotent)
+                foreach (string oldName in new[] { "DOUBLE", "SURRENDER" })
+                {
+                    Transform existing = buttonsContainer.Find(oldName);
+                    if (existing != null) Object.DestroyImmediate(existing.gameObject);
+                }
+                Transform existingOverlay = playerContainer.Find("ActionOverlay");
+                if (existingOverlay != null) Object.DestroyImmediate(existingOverlay.gameObject);
 
                 UdonBehaviour playerUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(player);
+                TextMeshProUGUI standTmp = standTemplate.GetComponentInChildren<TextMeshProUGUI>(true);
+                TMP_FontAsset buttonFont = standTmp != null && standTmp.font != null ? standTmp.font : font;
+                Color labelColor = standTmp != null ? standTmp.color : new Color(0.651f, 0.651f, 0.651f, 1f);
 
-                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", panel.transform, font, "", 22, FontStyles.Bold, TextAlignmentOptions.Center,
-                    new Vector2(0f, 68f), new Vector2(540f, 30f), new Color(1f, 0.88f, 0.45f));
+                // Overlay container under Player (aligned with Buttons local position Y = -102)
+                GameObject overlayGo = new GameObject("ActionOverlay");
+                overlayGo.transform.SetParent(playerContainer, false);
+                RectTransform overlayRt = overlayGo.AddComponent<RectTransform>();
+                overlayRt.anchorMin = new Vector2(0.5f, 0.5f);
+                overlayRt.anchorMax = new Vector2(0.5f, 0.5f);
+                overlayRt.pivot = new Vector2(0.5f, 0.5f);
+                overlayRt.anchoredPosition = new Vector2(0f, -102f);
+                overlayRt.sizeDelta = new Vector2(100f, 100f);
 
-                actionUI.HandsSummaryLabel = CreateText("HandsSummary", panel.transform, font, "", 18, FontStyles.Normal, TextAlignmentOptions.Center,
-                    new Vector2(0f, 38f), new Vector2(540f, 26f), Color.white);
+                PlayerActionUI actionUI = overlayGo.AddUdonSharpComponent<PlayerActionUI>();
+                actionUI.PlayerController = player;
+                actionUI.PanelRoot = overlayGo;
+                player.ActionUI = actionUI;
 
-                actionUI.DoubleButton = CreateUdonButton("DoubleBtn", panel.transform, font, "DOUBLE", 19,
-                    new Vector2(-135f, -8f), new Vector2(210f, 46f), new Color(0.18f, 0.45f, 0.72f), playerUdon, nameof(Player.DoubleDown));
+                // Styled buttons inside Player/Buttons (controlled by Active/NotActive turn animations)
+                actionUI.DoubleButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, buttonsContainer, "DOUBLE", "Double",
+                    new Vector2(-190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DoubleDown));
 
-                actionUI.SurrenderButton = CreateUdonButton("SurrenderBtn", panel.transform, font, "SURRENDER", 19,
-                    new Vector2(135f, -8f), new Vector2(210f, 46f), new Color(0.62f, 0.24f, 0.24f), playerUdon, nameof(Player.Surrender));
+                actionUI.SurrenderButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, buttonsContainer, "SURRENDER", "Surrender",
+                    new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.Surrender));
 
-                actionUI.DeclineEarlySurrenderButton = CreateUdonButton("DeclineEarlySurrBtn", panel.transform, font, "PLAY HAND", 18,
-                    new Vector2(-135f, -8f), new Vector2(210f, 46f), new Color(0.22f, 0.55f, 0.30f), playerUdon, nameof(Player.DeclineEarlySurrender));
+                // Pre-turn (Early Surrender / Insurance) styled buttons outside Player/Buttons so they remain clickable before Player Turn
+                GameObject preTurnGo = new GameObject("PreTurnRoot");
+                preTurnGo.transform.SetParent(overlayGo.transform, false);
+                RectTransform preTurnRt = preTurnGo.AddComponent<RectTransform>();
+                preTurnRt.anchorMin = new Vector2(0.5f, 0.5f);
+                preTurnRt.anchorMax = new Vector2(0.5f, 0.5f);
+                preTurnRt.pivot = new Vector2(0.5f, 0.5f);
+                preTurnRt.anchoredPosition = Vector2.zero;
+                preTurnRt.sizeDelta = new Vector2(100f, 100f);
+                actionUI.PreTurnRoot = preTurnGo;
 
-                actionUI.InsuranceYesButton = CreateUdonButton("InsuranceYesBtn", panel.transform, font, "INSURANCE", 18,
-                    new Vector2(-135f, -62f), new Vector2(210f, 42f), new Color(0.68f, 0.50f, 0.14f), playerUdon, nameof(Player.TakeInsurance));
-                actionUI.InsuranceYesLabel = actionUI.InsuranceYesButton.GetComponentInChildren<TextMeshProUGUI>();
+                actionUI.EarlySurrenderButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, preTurnGo.transform, "EARLY_SURRENDER", "Surrender",
+                    new Vector2(-190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.Surrender));
 
-                actionUI.InsuranceNoButton = CreateUdonButton("InsuranceNoBtn", panel.transform, font, "NO INSURANCE", 18,
-                    new Vector2(135f, -62f), new Vector2(210f, 42f), new Color(0.32f, 0.32f, 0.35f), playerUdon, nameof(Player.DeclineInsurance));
+                actionUI.DeclineEarlySurrenderButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, preTurnGo.transform, "PLAY_HAND", "Play Hand",
+                    new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DeclineEarlySurrender));
+
+                actionUI.InsuranceYesButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, preTurnGo.transform, "INSURANCE_YES", "Insurance",
+                    new Vector2(-190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.TakeInsurance));
+                actionUI.InsuranceYesLabel = actionUI.InsuranceYesButton.GetComponentInChildren<TextMeshProUGUI>(true);
+
+                actionUI.InsuranceNoButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, preTurnGo.transform, "INSURANCE_NO", "No Ins",
+                    new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DeclineInsurance));
+
+                // Status & multi-hand summary labels styled in the same TMP font
+                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", overlayGo.transform, buttonFont, "", 38, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, -1710f), new Vector2(900f, 44f), labelColor);
+
+                actionUI.HandsSummaryLabel = CreateText("HandsSummary", overlayGo.transform, buttonFont, "", 32, FontStyles.Normal, TextAlignmentOptions.Center,
+                    new Vector2(0f, -1755f), new Vector2(1100f, 40f), labelColor);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             }
@@ -397,6 +454,63 @@ namespace CentauriCore.Blackjack
 
             CreateText("Label", go.transform, font, label, fontSize, FontStyles.Bold, TextAlignmentOptions.Center,
                 Vector2.zero, size, Color.white);
+
+            return btn;
+        }
+
+        private static Button CloneStyledPlayerButton(
+            GameObject templateButton,
+            Transform parent,
+            string name,
+            string label,
+            Vector2 anchoredPos,
+            Vector2 size,
+            UdonBehaviour targetUdon,
+            string eventName)
+        {
+            GameObject go = Object.Instantiate(templateButton, parent, false);
+            go.name = name;
+            go.SetActive(true);
+
+            PositionConstraint posConstraint = go.GetComponent<PositionConstraint>();
+            if (posConstraint != null)
+            {
+                Object.DestroyImmediate(posConstraint);
+            }
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.localScale = Vector3.one;
+                rt.localRotation = Quaternion.identity;
+                rt.sizeDelta = size;
+                rt.anchoredPosition = anchoredPos;
+            }
+
+            Button btn = go.GetComponent<Button>();
+            if (btn != null)
+            {
+                while (btn.onClick.GetPersistentEventCount() > 0)
+                {
+                    UnityEventTools.RemovePersistentListener(btn.onClick, 0);
+                }
+                if (targetUdon != null && !string.IsNullOrEmpty(eventName))
+                {
+                    UnityEventTools.AddStringPersistentListener(btn.onClick, targetUdon.SendCustomEvent, eventName);
+                }
+            }
+
+            TextMeshProUGUI tmp = go.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tmp != null)
+            {
+                tmp.text = label;
+                tmp.enableAutoSizing = true;
+                tmp.fontSizeMin = 30f;
+                tmp.fontSizeMax = 78f;
+            }
 
             return btn;
         }

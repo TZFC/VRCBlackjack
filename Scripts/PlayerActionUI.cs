@@ -28,8 +28,10 @@ namespace CentauriCore.Blackjack
         public Player PlayerController;
 
         public GameObject PanelRoot;
+        public GameObject PreTurnRoot;
         public Button DoubleButton;
         public Button SurrenderButton;
+        public Button EarlySurrenderButton;
         public Button DeclineEarlySurrenderButton;
         public Button InsuranceYesButton;
         public Button InsuranceNoButton;
@@ -59,12 +61,21 @@ namespace CentauriCore.Blackjack
             if (PlayerController == null || PlayerController.BlackjackController == null) return;
 
             Controller ctrl = PlayerController.BlackjackController;
-            bool showPanel = (Running || PlayerController.Running) && PlayerController.isOwner && ctrl.localGameActive;
+            bool isLocalActive = (Running || PlayerController.Running) && PlayerController.isOwner && ctrl.localGameActive;
             if (PanelRoot != null)
             {
-                PanelRoot.SetActive(showPanel);
+                PanelRoot.SetActive(isLocalActive);
             }
-            if (!showPanel) return;
+            if (!isLocalActive)
+            {
+                if (PreTurnRoot != null) PreTurnRoot.SetActive(false);
+                return;
+            }
+
+            int phase = ctrl.RoundPhase;
+            bool isPlayerTurn = phase == Controller.PHASE_PLAYER_TURNS && PlayerController.myTurn;
+            bool isEarlySurrenderPhase = phase == Controller.PHASE_EARLY_SURRENDER;
+            bool isInsurancePhase = phase == Controller.PHASE_INSURANCE;
 
             bool canDouble = PlayerController.CanDoubleCurrentHand();
             bool canSurr = PlayerController.CanSurrenderCurrentHand();
@@ -74,31 +85,42 @@ namespace CentauriCore.Blackjack
 
             if (DoubleButton != null)
             {
-                DoubleButton.gameObject.SetActive(ctrl.RoundPhase == Controller.PHASE_PLAYER_TURNS);
+                DoubleButton.gameObject.SetActive(isPlayerTurn);
                 DoubleButton.interactable = canDouble;
             }
 
             if (SurrenderButton != null)
             {
-                bool showSurr = (ctrl.RoundPhase == Controller.PHASE_PLAYER_TURNS || ctrl.RoundPhase == Controller.PHASE_EARLY_SURRENDER);
-                SurrenderButton.gameObject.SetActive(showSurr);
+                bool allowLateSurr = ctrl.GetActiveRules()[BlackjackRuleConfig.RULE_SURRENDER] == BlackjackRuleConfig.SURRENDER_LATE;
+                SurrenderButton.gameObject.SetActive(isPlayerTurn && allowLateSurr);
                 SurrenderButton.interactable = canSurr;
+            }
+
+            if (PreTurnRoot != null)
+            {
+                PreTurnRoot.SetActive(isEarlySurrenderPhase || isInsurancePhase);
+            }
+
+            if (EarlySurrenderButton != null)
+            {
+                EarlySurrenderButton.gameObject.SetActive(isEarlySurrenderPhase && canSurr);
+                EarlySurrenderButton.interactable = canSurr;
             }
 
             if (DeclineEarlySurrenderButton != null)
             {
-                DeclineEarlySurrenderButton.gameObject.SetActive(canDeclineEarly);
+                DeclineEarlySurrenderButton.gameObject.SetActive(isEarlySurrenderPhase && canDeclineEarly);
                 DeclineEarlySurrenderButton.interactable = canDeclineEarly;
             }
 
             if (InsuranceYesButton != null)
             {
-                InsuranceYesButton.gameObject.SetActive(canInsDecision);
+                InsuranceYesButton.gameObject.SetActive(isInsurancePhase && canInsDecision);
                 InsuranceYesButton.interactable = canBuyIns;
             }
             if (InsuranceNoButton != null)
             {
-                InsuranceNoButton.gameObject.SetActive(canInsDecision);
+                InsuranceNoButton.gameObject.SetActive(isInsurancePhase && canInsDecision);
                 InsuranceNoButton.interactable = canInsDecision;
             }
 
@@ -113,9 +135,8 @@ namespace CentauriCore.Blackjack
 
             if (PhaseStatusLabel != null)
             {
-                int phase = ctrl.RoundPhase;
-                if (phase == Controller.PHASE_EARLY_SURRENDER) PhaseStatusLabel.text = "Early Surrender?";
-                else if (phase == Controller.PHASE_INSURANCE) PhaseStatusLabel.text = "Dealer Ace: Insurance?";
+                if (isEarlySurrenderPhase) PhaseStatusLabel.text = "Early Surrender?";
+                else if (isInsurancePhase) PhaseStatusLabel.text = "Dealer Ace: Insurance?";
                 else if (phase == Controller.PHASE_PLAYER_TURNS)
                 {
                     if (PlayerController.myTurn)
