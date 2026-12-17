@@ -40,7 +40,7 @@ namespace CentauriCore.Blackjack
         private const string COUNT_INDICATOR_SCRIPT = "Assets/VRCBlackjack/Scripts/CountIndicatorUI.cs";
         private const string STRATEGY_WALL_SCRIPT = "Assets/VRCBlackjack/Scripts/StrategyWallUI.cs";
         private const string HOLE_CARD_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Card Prefabs/Card Meshes/Empty Card.prefab";
-        private const int UI_LAYER = 5;
+        private const int DEFAULT_LAYER = 0;
 
         [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
         public static void SetupPrefabs()
@@ -315,6 +315,7 @@ namespace CentauriCore.Blackjack
                 LayoutElement promptLe = cutPrompt.gameObject.AddComponent<LayoutElement>();
                 promptLe.ignoreLayout = true;
                 cutVisual.PromptLabel = cutPrompt;
+                SetLayerRecursively(cutCanvasGo, DEFAULT_LAYER);
 
                 // "NEXT HAND" button beside "LEAVE GAME" on Player UI/Owner UI/Player UI Canvas (1)
                 Transform ownerCanvas = root.transform.Find("Player UI/Owner UI/Player UI Canvas (1)");
@@ -402,6 +403,7 @@ namespace CentauriCore.Blackjack
                     {
                         existingRt.sizeDelta = new Vector2(960f, 820f);
                     }
+                    EnsureTriggerCanvasCollider(canvasGo, new Vector2(960f, 820f));
                     for (int i = canvasGo.transform.childCount - 1; i >= 0; i--)
                     {
                         Object.DestroyImmediate(canvasGo.transform.GetChild(i).gameObject);
@@ -514,7 +516,7 @@ namespace CentauriCore.Blackjack
                 rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons);
 
                 rulesUI.RuleButtons = ruleButtons.ToArray();
-                SetLayerRecursively(canvasGo, UI_LAYER);
+                SetLayerRecursively(canvasGo, DEFAULT_LAYER);
 
                 // Dealer Count Indicator Panel (facing players on opposite side of RulesPanelCanvas)
                 Transform existingCountCanvas = root.transform.Find("CountIndicatorCanvas");
@@ -548,7 +550,7 @@ namespace CentauriCore.Blackjack
                     new Vector2(0f, -88f), new Vector2(240f, 44f), new Color(0.20f, 0.46f, 0.70f), countUdon, nameof(CountIndicatorUI._ToggleShowCounts));
                 countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
                 countUI.ToggleButtonCanvasGroup = AddToggleCanvasGroup(toggleCountsBtn.gameObject);
-                SetLayerRecursively(countCanvasGo, UI_LAYER);
+                SetLayerRecursively(countCanvasGo, DEFAULT_LAYER);
 
                 BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
 
@@ -563,7 +565,7 @@ namespace CentauriCore.Blackjack
         private static GameObject CreateWorldCanvas(string name, Transform parent, Vector2 size, float scale)
         {
             GameObject go = new GameObject(name);
-            go.layer = UI_LAYER;
+            go.layer = DEFAULT_LAYER;
             go.transform.SetParent(parent, false);
 
             RectTransform rt = go.AddComponent<RectTransform>();
@@ -577,8 +579,20 @@ namespace CentauriCore.Blackjack
             go.AddComponent<CanvasScaler>();
             go.AddComponent<GraphicRaycaster>();
             go.AddComponent<VRCUiShape>();
+            EnsureTriggerCanvasCollider(go, size);
 
             return go;
+        }
+
+        private static BoxCollider EnsureTriggerCanvasCollider(GameObject canvasGo, Vector2 size)
+        {
+            if (canvasGo == null) return null;
+            BoxCollider bc = canvasGo.GetComponent<BoxCollider>();
+            if (bc == null) bc = canvasGo.AddComponent<BoxCollider>();
+            bc.isTrigger = true;
+            bc.center = Vector3.zero;
+            bc.size = new Vector3(size.x, size.y, 8f);
+            return bc;
         }
 
         private static GameObject CreatePanel(string name, Transform parent, Vector2 size, Color color)
@@ -820,6 +834,7 @@ namespace CentauriCore.Blackjack
                 {
                     wallRt.sizeDelta = new Vector2(2200f, 1360f);
                 }
+                EnsureTriggerCanvasCollider(wallCanvasGo, new Vector2(2200f, 1360f));
                 for (int i = wallCanvasGo.transform.childCount - 1; i >= 0; i--)
                 {
                     Object.DestroyImmediate(wallCanvasGo.transform.GetChild(i).gameObject);
@@ -979,7 +994,7 @@ namespace CentauriCore.Blackjack
 
             wallUI.CellBackgrounds = backgrounds;
             wallUI.CellLabels = labels;
-            SetLayerRecursively(wallCanvasGo, UI_LAYER);
+            SetLayerRecursively(wallCanvasGo, DEFAULT_LAYER);
         }
 
         private static void SetLayerRecursively(GameObject go, int layer)

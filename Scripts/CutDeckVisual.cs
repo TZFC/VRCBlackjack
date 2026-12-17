@@ -33,6 +33,7 @@ namespace CentauriCore.Blackjack
 
         private void Start()
         {
+            EnsureCutCanvasInteractable();
             RefreshVisual(true);
         }
 
@@ -132,6 +133,21 @@ namespace CentauriCore.Blackjack
                 float canvasScaleX = CutZonesCanvasRect.localScale.x > 0.00001f ? CutZonesCanvasRect.localScale.x : 0.001f;
                 CutZonesCanvasRect.sizeDelta = new Vector2(canvasWorldWidth / canvasScaleX, CANVAS_HEIGHT_PIXELS);
                 CutZonesCanvasRect.localPosition = new Vector3(0f, CANVAS_TOP_Y, 0f);
+                EnsureCutCanvasInteractable();
+            }
+        }
+
+        private void EnsureCutCanvasInteractable()
+        {
+            if (CutZonesCanvasRect == null) return;
+            GameObject go = CutZonesCanvasRect.gameObject;
+            go.layer = 0;
+            BoxCollider bc = go.GetComponent<BoxCollider>();
+            if (bc != null)
+            {
+                bc.isTrigger = true;
+                bc.center = Vector3.zero;
+                bc.size = new Vector3(CutZonesCanvasRect.sizeDelta.x, CutZonesCanvasRect.sizeDelta.y, 8f);
             }
         }
 

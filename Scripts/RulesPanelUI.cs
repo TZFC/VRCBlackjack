@@ -79,8 +79,18 @@ namespace CentauriCore.Blackjack
 
         private void Start()
         {
-            gameObject.layer = 5;
-            if (PanelContentRoot != null) PanelContentRoot.layer = 5;
+            gameObject.layer = 0;
+            if (PanelContentRoot != null) PanelContentRoot.layer = 0;
+            if (ToggleButtonLabel != null)
+            {
+                ToggleButtonLabel.gameObject.layer = 0;
+                if (ToggleButtonLabel.transform.parent != null)
+                {
+                    ToggleButtonLabel.transform.parent.gameObject.layer = 0;
+                }
+            }
+            BoxCollider bc = GetComponent<BoxCollider>();
+            if (bc != null) bc.isTrigger = true;
             ApplyVisibility();
             RefreshView();
         }
