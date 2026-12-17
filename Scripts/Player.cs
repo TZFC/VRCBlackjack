@@ -232,11 +232,11 @@ namespace CentauriCore.Blackjack
                 }
             }
 
-            // Update split & bust UI flags
+            // Update split & bust UI flags (keep legacy Animator SPLIT hidden; PlayerActionUI drives SPLIT_ACTION directly)
             CanSplit = CanSplitCurrentHand();
             if (PlayerUI != null)
             {
-                PlayerUI.CanSplit(CanSplit);
+                PlayerUI.CanSplit(false);
                 if (hasSplit)
                 {
                     PlayerUI.SplitDeck();
@@ -524,6 +524,11 @@ namespace CentauriCore.Blackjack
                 }
                 myTurn = true;
                 CanBet = false;
+                CanSplit = CanSplitCurrentHand();
+                if (PlayerUI != null)
+                {
+                    PlayerUI.CanSplit(false);
+                }
             }
 
             if (BlackjackController != null && Networking.IsOwner(BlackjackController.gameObject) && PlayerUI != null)

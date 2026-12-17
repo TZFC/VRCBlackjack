@@ -197,6 +197,7 @@ namespace CentauriCore.Blackjack
             if (!isLocalActive && !blinking)
             {
                 if (PreTurnRoot != null) PreTurnRoot.SetActive(false);
+                if (SplitButton != null) SplitButton.gameObject.SetActive(false);
                 if (SurrenderButton != null) SurrenderButton.gameObject.SetActive(false);
                 if (EarlySurrenderButton != null) EarlySurrenderButton.gameObject.SetActive(false);
                 return;
@@ -210,6 +211,7 @@ namespace CentauriCore.Blackjack
             bool isInsurancePhase = phase == Controller.PHASE_INSURANCE;
 
             bool canDouble = PlayerController.CanDoubleCurrentHand();
+            bool canSplit = PlayerController.CanSplitCurrentHand();
             bool canSurr = PlayerController.CanSurrenderCurrentHand();
             bool canDeclineEarly = PlayerController.CanDeclineEarlySurrender();
             bool canInsDecision = PlayerController.CanDecideInsurance();
@@ -220,6 +222,13 @@ namespace CentauriCore.Blackjack
                 bool showDouble = isPlayerTurn || IsButtonBlinking(DoubleButton);
                 DoubleButton.gameObject.SetActive(showDouble);
                 DoubleButton.interactable = canDouble;
+            }
+
+            if (SplitButton != null)
+            {
+                bool showSplit = (isPlayerTurn && canSplit) || IsButtonBlinking(SplitButton);
+                SplitButton.gameObject.SetActive(showSplit);
+                SplitButton.interactable = isPlayerTurn && canSplit;
             }
 
             if (SurrenderButton != null)

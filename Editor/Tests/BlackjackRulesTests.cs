@@ -746,6 +746,26 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual(3f / (307f / 52f), tcAfterReveal, 0.0001f);
         }
 
+        [Test]
+        public void ClassicRules_KQVs6_AllowsSplitDoubleAndLateSurrender()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int[] kqHand = Hand(Card(BlackjackCard.RANK_KING), Card(BlackjackCard.RANK_QUEEN));
+            int[] kkHand = Hand(Card(BlackjackCard.RANK_KING), Card(BlackjackCard.RANK_KING, BlackjackCard.SUIT_HEARTS));
+            int sixUp = Card(BlackjackCard.RANK_6);
+
+            // Under Classic (exact-rank split OFF, late surrender ON): K+Q is a legal split, double (non-restricted), and surrender.
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(kqHand, 0, 2, false, 1, false, false, false, 20, 100, true, classic));
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(kqHand, 0, 2, false, false, false, false, false, 20, 100, true, classic));
+            Assert.IsTrue(BlackjackRulesEngine.CanSurrender(kqHand, 0, 2, false, false, false, false, sixUp, false, classic));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(kqHand, 0, 2, sixUp, classic, 0f, true, true, true, true, true));
+
+            // With Exact Rank Only ON, K+Q cannot split while K+K still can.
+            classic[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] = 1;
+            Assert.IsFalse(BlackjackRulesEngine.CanSplit(kqHand, 0, 2, false, 1, false, false, false, 20, 100, true, classic));
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(kkHand, 0, 2, false, 1, false, false, false, 20, 100, true, classic));
+        }
+
         #endregion
     }
 }

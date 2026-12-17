@@ -146,7 +146,7 @@ namespace CentauriCore.Blackjack
                 }
 
                 // Remove any prior generated children (idempotent)
-                foreach (string oldName in new[] { "DOUBLE", "SURRENDER" })
+                foreach (string oldName in new[] { "DOUBLE", "SPLIT_ACTION", "SURRENDER" })
                 {
                     Transform existing = buttonsContainer.Find(oldName);
                     if (existing != null) Object.DestroyImmediate(existing.gameObject);
@@ -179,17 +179,21 @@ namespace CentauriCore.Blackjack
                 Transform splitT = buttonsContainer.Find("SPLIT");
                 if (hitNormalT != null) actionUI.HitNormalButton = hitNormalT.GetComponent<Button>();
                 if (hitSplitT != null) actionUI.HitSplitButton = hitSplitT.GetComponent<Button>();
-                if (splitT != null) actionUI.SplitButton = splitT.GetComponent<Button>();
+                if (splitT != null) splitT.gameObject.SetActive(false);
                 actionUI.StandButton = standTemplate.GetComponent<Button>();
 
                 // Styled buttons inside Player/Buttons (controlled by Active/NotActive turn animations)
                 actionUI.DoubleButton = CloneStyledPlayerButton(
                     standTemplate.gameObject, buttonsContainer, "DOUBLE", "Double",
-                    new Vector2(-190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DoubleDown));
+                    new Vector2(-320f, -1620f), new Vector2(250f, 120f), playerUdon, nameof(Player.DoubleDown));
+
+                actionUI.SplitButton = CloneStyledPlayerButton(
+                    standTemplate.gameObject, buttonsContainer, "SPLIT_ACTION", "Split",
+                    new Vector2(0f, -1620f), new Vector2(250f, 120f), playerUdon, nameof(Player.Split));
 
                 actionUI.SurrenderButton = CloneStyledPlayerButton(
                     standTemplate.gameObject, buttonsContainer, "SURRENDER", "Surrender",
-                    new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.Surrender));
+                    new Vector2(320f, -1620f), new Vector2(250f, 120f), playerUdon, nameof(Player.Surrender));
 
                 // Pre-turn (Early Surrender / Insurance) styled buttons outside Player/Buttons so they remain clickable before Player Turn
                 GameObject preTurnGo = new GameObject("PreTurnRoot");
