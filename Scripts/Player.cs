@@ -68,6 +68,8 @@ namespace CentauriCore.Blackjack
         private bool CanBet = true;
         [HideInInspector] public bool myTurn = false;
         private bool _settledThisRound = false;
+        private int _turnVisualGen = 0;
+        private int _hiddenTurnTargetGen = 0;
 
         public bool isRunningProperty
         {
@@ -510,6 +512,7 @@ namespace CentauriCore.Blackjack
         {
             if (isOwner)
             {
+                _turnVisualGen++;
                 if (PlayerUI != null && PlayerUI.PlayerUIAnimator != null)
                 {
                     PlayerUI.PlayerUIAnimator.ResetTrigger("Reset");
@@ -544,14 +547,33 @@ namespace CentauriCore.Blackjack
                 RequestSerialization();
             }
 
+            _turnVisualGen++;
+            _hiddenTurnTargetGen = _turnVisualGen;
+            myTurn = false;
+
             if (PlayerUI != null)
+            {
+                PlayerUI.Stand();
+                if (ActionUI != null && ActionUI.IsBlinking())
+                {
+                    SendCustomEventDelayedSeconds(nameof(_DelayedHideTurnButtons), 1.05f);
+                }
+                else
+                {
+                    PlayerUI.Active(false);
+                    PlayerUI.MyTurn(false);
+                }
+            }
+            if (ActionUI != null) ActionUI.RefreshView();
+        }
+
+        public void _DelayedHideTurnButtons()
+        {
+            if (!myTurn && _turnVisualGen == _hiddenTurnTargetGen && PlayerUI != null)
             {
                 PlayerUI.Active(false);
                 PlayerUI.MyTurn(false);
-                PlayerUI.Stand();
             }
-            myTurn = false;
-            if (ActionUI != null) ActionUI.RefreshView();
         }
 
         #endregion
@@ -561,6 +583,49 @@ namespace CentauriCore.Blackjack
         private void SendPlayerAction(int action)
         {
             if (!isOwner || BlackjackController == null) return;
+
+            if (action != Controller.ACTION_CUT_DECK && ActionUI != null)
+            {
+                int[] rules = BlackjackController.GetActiveRules();
+                float tc = BlackjackController.Deck != null ? BlackjackController.Deck.GetTrueCount() : 0f;
+                int phase = BlackjackController.RoundPhase;
+                int dealerUp = BlackjackController.Dealer != null ? BlackjackController.Dealer.GetUpcardIndex() : -1;
+
+                int handIdx = GetCurrentHandIndex();
+                int[] handCards = BlackjackController.GetSeatCardsCopy(PlayerNum, handIdx);
+                int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + handIdx;
+                int cardCount = BlackjackController.SeatHandCardCounts != null && slot < BlackjackController.SeatHandCardCounts.Length
+                    ? BlackjackController.SeatHandCardCounts[slot]
+                    : 0;
+
+                int bestAction;
+                if (phase == Controller.PHASE_INSURANCE)
+                {
+                    bestAction = BlackjackStrategyAdvisor.GetBestInsuranceAction(rules, tc);
+                }
+                else if (phase == Controller.PHASE_EARLY_SURRENDER)
+                {
+                    bestAction = BlackjackStrategyAdvisor.GetBestEarlySurrenderAction(handCards, 0, cardCount, dealerUp, rules, tc);
+                }
+                else
+                {
+                    bestAction = BlackjackStrategyAdvisor.GetBestTurnAction(
+                        handCards,
+                        0,
+                        cardCount,
+                        dealerUp,
+                        rules,
+                        tc,
+                        CanHitCurrentHand(),
+                        true,
+                        CanDoubleCurrentHand(),
+                        CanSplitCurrentHand(),
+                        CanSurrenderCurrentHand());
+                }
+
+                ActionUI.TriggerStrategyFeedback(action, bestAction, handIdx > 0, phase == Controller.PHASE_EARLY_SURRENDER);
+            }
+
             PendingAction = action;
             PendingActionSeq++;
             RequestSerialization();
@@ -707,6 +772,16 @@ namespace CentauriCore.Blackjack
             SendPlayerAction(Controller.ACTION_CUT_DECK);
         }
 
+        public void CutDeckAtPercent(int cutPercent)
+        {
+            if (!isOwner || BlackjackController == null) return;
+            if (BlackjackController.RoundPhase != Controller.PHASE_CUT_DECK) return;
+            if (BlackjackController.CutterSeatIndex != PlayerNum) return;
+            PendingCutPercent = BlackjackShoe.ClampCutPercent(cutPercent);
+            RequestSerialization();
+            SendPlayerAction(Controller.ACTION_CUT_DECK);
+        }
+
         public void NextHand()
         {
             if (!isOwner || BlackjackController == null) return;
@@ -722,6 +797,7 @@ namespace CentauriCore.Blackjack
         public void ResetPlayer()
         {
             Debug.Log($"Resetting Player {PlayerNum}");
+            _turnVisualGen++;
             HasSplit = false;
             CanSplit = false;
             _settledThisRound = false;
@@ -740,7 +816,11 @@ namespace CentauriCore.Blackjack
                 }
                 RequestSerialization();
             }
-            if (ActionUI != null) ActionUI.RefreshView();
+            if (ActionUI != null)
+            {
+                ActionUI.ClearBlink();
+                ActionUI.RefreshView();
+            }
         }
 
         public override void OnOwnershipTransferred(VRCPlayerApi player)

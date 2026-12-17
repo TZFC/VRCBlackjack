@@ -582,5 +582,170 @@ namespace CentauriCore.Blackjack.Tests
         }
 
         #endregion
+
+        #region Strategy Advisor & Hidden Count Tests
+
+        [Test]
+        public void StrategyAdvisor_Illustrious18_CountDeviations()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int tenUp = Card(BlackjackCard.RANK_10);
+            int twoUp = Card(BlackjackCard.RANK_2);
+            int threeUp = Card(BlackjackCard.RANK_3);
+            int fiveUp = Card(BlackjackCard.RANK_5);
+            int sixUp = Card(BlackjackCard.RANK_6);
+            int aceUp = Card(BlackjackCard.RANK_ACE);
+
+            // I18 #1: Insurance / Even Money at TC >= +3
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_INSURANCE_NO, BlackjackStrategyAdvisor.GetBestInsuranceAction(classic, 2.9f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_INSURANCE_YES, BlackjackStrategyAdvisor.GetBestInsuranceAction(classic, 3.0f));
+
+            // I18 #2: 16 vs 10 (no surrender available) -> Hit below 0, Stand at >= 0
+            int[] hard16 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_6));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard16, 0, 2, tenUp, classic, -0.1f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard16, 0, 2, tenUp, classic, 0.0f, true, true, true, false, false));
+
+            // I18 #3: 15 vs 10 (no surrender) -> Hit < +4, Stand >= +4
+            int[] hard15 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_5));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, tenUp, classic, 3.9f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, tenUp, classic, 4.0f, true, true, true, false, false));
+
+            // I18 #4 & #5: 10,10 vs 5 (+5) and 6 (+4)
+            int[] pair10 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_KING));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(pair10, 0, 2, fiveUp, classic, 4.5f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SPLIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair10, 0, 2, fiveUp, classic, 5.0f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(pair10, 0, 2, sixUp, classic, 3.5f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SPLIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair10, 0, 2, sixUp, classic, 4.0f, true, true, true, true, false));
+
+            // I18 #7 & #8: 12 vs 2 (+3) and 3 (+2)
+            int[] hard12 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_2));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard12, 0, 2, twoUp, classic, 2.5f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard12, 0, 2, twoUp, classic, 3.0f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard12, 0, 2, threeUp, classic, 1.5f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard12, 0, 2, threeUp, classic, 2.0f, true, true, true, false, false));
+
+            // I18 #9: 11 vs Ace -> S17 doubles at TC >= +1, H17 doubles at TC 0
+            int[] hard11 = Hand(Card(BlackjackCard.RANK_6), Card(BlackjackCard.RANK_5));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard11, 0, 2, aceUp, classic, 0.0f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_DOUBLE, BlackjackStrategyAdvisor.GetBestTurnAction(hard11, 0, 2, aceUp, classic, 1.0f, true, true, true, false, false));
+
+            int[] vegas = BlackjackRuleConfig.CreateVegasRules();
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_DOUBLE, BlackjackStrategyAdvisor.GetBestTurnAction(hard11, 0, 2, aceUp, vegas, 0.0f, true, true, true, false, false));
+
+            // I18 #6: 10 vs 10 -> Double at TC >= +4
+            int[] hard10 = Hand(Card(BlackjackCard.RANK_6), Card(BlackjackCard.RANK_4));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard10, 0, 2, tenUp, classic, 3.5f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_DOUBLE, BlackjackStrategyAdvisor.GetBestTurnAction(hard10, 0, 2, tenUp, classic, 4.0f, true, true, true, false, false));
+
+            // I18 #14: 13 vs 2 -> Stand >= -1, Hit < -1
+            int[] hard13 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_3));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard13, 0, 2, twoUp, classic, -1.5f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard13, 0, 2, twoUp, classic, -1.0f, true, true, true, false, false));
+        }
+
+        [Test]
+        public void StrategyAdvisor_Fab4_And_EarlySurrender()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_LATE;
+            int tenUp = Card(BlackjackCard.RANK_10);
+            int nineUp = Card(BlackjackCard.RANK_9);
+            int aceUp = Card(BlackjackCard.RANK_ACE);
+
+            // Fab 4: 15 vs 10 -> Surrender at TC >= 0, Hit at TC < 0
+            int[] hard15 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_5));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, tenUp, rules, -0.5f, true, true, true, false, true));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, tenUp, rules, 0.0f, true, true, true, false, true));
+
+            // Fab 4: 14 vs 10 -> Surrender at TC >= +3
+            int[] hard14 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_4));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard14, 0, 2, tenUp, rules, 2.9f, true, true, true, false, true));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestTurnAction(hard14, 0, 2, tenUp, rules, 3.0f, true, true, true, false, true));
+
+            // Fab 4: 15 vs 9 -> Surrender at TC >= +2
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, nineUp, rules, 1.5f, true, true, true, false, true));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestTurnAction(hard15, 0, 2, nineUp, rules, 2.0f, true, true, true, false, true));
+
+            // 17 vs Ace -> S17 stands, H17 late surrenders
+            int[] hard17 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_7));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(hard17, 0, 2, aceUp, rules, 0.0f, true, true, true, false, true));
+            rules[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17] = 1;
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestTurnAction(hard17, 0, 2, aceUp, rules, 0.0f, true, true, true, false, true));
+
+            // S17 American Peek: 8,8 vs 10 splits rather than surrenders
+            rules[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17] = 0;
+            int[] pair8 = Hand(Card(BlackjackCard.RANK_8), Card(BlackjackCard.RANK_8));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SPLIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair8, 0, 2, tenUp, rules, 0.0f, true, true, true, true, true));
+
+            // Early Surrender
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_EARLY;
+            int[] hard12 = Hand(Card(BlackjackCard.RANK_7), Card(BlackjackCard.RANK_5));
+            int[] hard6 = Hand(Card(BlackjackCard.RANK_2), Card(BlackjackCard.RANK_4));
+            int[] hard18 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_8));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestEarlySurrenderAction(hard12, 0, 2, aceUp, rules, 0.0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestEarlySurrenderAction(hard6, 0, 2, aceUp, rules, 0.0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_EARLY_SURRENDER_DECLINE, BlackjackStrategyAdvisor.GetBestEarlySurrenderAction(hard18, 0, 2, aceUp, rules, 0.0f));
+        }
+
+        [Test]
+        public void StrategyAdvisor_RuleVariations_And_SplitAces_Fallbacks()
+        {
+            int tenUp = Card(BlackjackCard.RANK_10);
+            int sixUp = Card(BlackjackCard.RANK_6);
+            int fiveUp = Card(BlackjackCard.RANK_5);
+            int twoUp = Card(BlackjackCard.RANK_2);
+            int aceUp = Card(BlackjackCard.RANK_ACE);
+
+            // DAS vs NDAS
+            int[] dasRules = BlackjackRuleConfig.CreateClassicRules();
+            dasRules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT] = 1;
+            int[] pair4 = Hand(Card(BlackjackCard.RANK_4), Card(BlackjackCard.RANK_4));
+            int[] pair2 = Hand(Card(BlackjackCard.RANK_2), Card(BlackjackCard.RANK_2));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SPLIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair4, 0, 2, fiveUp, dasRules, 0f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SPLIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair2, 0, 2, twoUp, dasRules, 0f, true, true, true, true, false));
+
+            int[] ndasRules = BlackjackRuleConfig.CreateClassicRules();
+            ndasRules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT] = 0;
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair4, 0, 2, fiveUp, ndasRules, 0f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(pair2, 0, 2, twoUp, ndasRules, 0f, true, true, true, true, false));
+
+            // ENHC: avoid risky doubles and splits against Dealer 10 / Ace
+            int[] enhcRules = BlackjackRuleConfig.CreateClassicRules();
+            enhcRules[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC;
+            enhcRules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_LATE;
+            int[] hard11 = Hand(Card(BlackjackCard.RANK_6), Card(BlackjackCard.RANK_5));
+            int[] pairAces = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_ACE));
+            int[] pair8 = Hand(Card(BlackjackCard.RANK_8), Card(BlackjackCard.RANK_8));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard11, 0, 2, tenUp, enhcRules, 0f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(pairAces, 0, 2, aceUp, enhcRules, 0f, true, true, true, true, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_SURRENDER, BlackjackStrategyAdvisor.GetBestTurnAction(pair8, 0, 2, tenUp, enhcRules, 0f, true, true, true, true, true));
+
+            // Double disabled fallback (e.g. >2 cards or restriction): Soft 18 vs 6 -> Stand, Hard 11 vs 6 -> Hit
+            int[] soft18 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_7));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(soft18, 0, 2, sixUp, dasRules, 0f, true, true, false, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_HIT, BlackjackStrategyAdvisor.GetBestTurnAction(hard11, 0, 2, sixUp, dasRules, 0f, true, true, false, false, false));
+
+            // Split Aces: Soft 20 stands even when hitting is allowed; Soft 16 vs 6 doubles if allowed; blocked Vegas split-Aces stands
+            int[] splitAce20 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_9));
+            int[] splitAce16 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_5));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(splitAce20, 0, 2, sixUp, dasRules, 0f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_DOUBLE, BlackjackStrategyAdvisor.GetBestTurnAction(splitAce16, 0, 2, sixUp, dasRules, 0f, true, true, true, false, false));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_STAND, BlackjackStrategyAdvisor.GetBestTurnAction(splitAce16, 0, 2, sixUp, BlackjackRuleConfig.CreateVegasRules(), 0f, false, true, false, false, false));
+        }
+
+        [Test]
+        public void Shoe_TrueCount_ExcludesHiddenBurnAndHoleCardsUntilRevealed()
+        {
+            // 6-deck shoe (312 cards): 4 visible low cards (+4 running count), plus unseen burn + unseen hole card.
+            // True count must divide only by (312 - VisibleCardsDealt) / 52f.
+            float tcWithHiddenHole = BlackjackShoe.GetTrueCount(4, 312, 4);
+            Assert.AreEqual(4f / (308f / 52f), tcWithHiddenHole, 0.0001f);
+
+            // Once the hidden King (-1) hole card flips face-up: RunningCount = 3, VisibleCardsDealt = 5.
+            float tcAfterReveal = BlackjackShoe.GetTrueCount(3, 312, 5);
+            Assert.AreEqual(3f / (307f / 52f), tcAfterReveal, 0.0001f);
+        }
+
+        #endregion
     }
 }

@@ -32,6 +32,7 @@ namespace CentauriCore.Blackjack
         // Shoe state (synced by table owner)
         [UdonSynced] public int[] ShoeCards;
         [UdonSynced] public int ShoeDrawIndex = 0;
+        [UdonSynced] public int VisibleCardsDealt = 0;
         [UdonSynced] public int RunningCount = 0;
         [UdonSynced] public int ShoeDeckCount = 0;
         [UdonSynced] public bool ShoeNeedsCut = true;
@@ -144,9 +145,10 @@ namespace CentauriCore.Blackjack
             BlackjackShoe.CutShoe(ShoeCards, cutIdx);
             LastCutIndex = cutIdx;
 
-            // Dealer burns the first card face-down (unseen, so RunningCount stays 0)
+            // Dealer burns the first card face-down (unseen, so RunningCount and VisibleCardsDealt stay 0)
             LastBurnedCard = ShoeCards.Length > 0 ? ShoeCards[0] : -1;
             ShoeDrawIndex = ShoeCards.Length > 0 ? 1 : 0;
+            VisibleCardsDealt = 0;
             ShoeWasBurned = ShoeCards.Length > 0;
             ShoeNeedsCut = false;
             RunningCount = 0;
@@ -183,6 +185,7 @@ namespace CentauriCore.Blackjack
             }
 
             ShoeDrawIndex = 0;
+            VisibleCardsDealt = 0;
             RunningCount = 0;
             ShoeNeedsCut = true;
             ShoeWasBurned = false;
@@ -204,9 +207,38 @@ namespace CentauriCore.Blackjack
 
             int cardIndex = ShoeCards[ShoeDrawIndex];
             ShoeDrawIndex++;
+            VisibleCardsDealt++;
             RunningCount += BlackjackCard.GetHiLoValue(cardIndex);
             RequestSerialization();
             return cardIndex;
+        }
+
+        /// <summary>
+        /// Draws a card face-down (such as the dealer's hole card) without updating RunningCount or VisibleCardsDealt until revealed.
+        /// </summary>
+        public int DrawHiddenCard()
+        {
+            if (ShoeCards == null || ShoeCards.Length == 0 || ShoeDrawIndex >= ShoeCards.Length)
+            {
+                BuildAndShuffleShoe();
+            }
+
+            int cardIndex = ShoeCards[ShoeDrawIndex];
+            ShoeDrawIndex++;
+            RequestSerialization();
+            return cardIndex;
+        }
+
+        /// <summary>
+        /// Updates RunningCount and VisibleCardsDealt when a previously drawn hidden hole card is flipped face-up.
+        /// </summary>
+        public void RevealHiddenCard(int cardIndex)
+        {
+            if (!Networking.IsOwner(gameObject)) return;
+            if (cardIndex < 0) return;
+            VisibleCardsDealt++;
+            RunningCount += BlackjackCard.GetHiLoValue(cardIndex);
+            RequestSerialization();
         }
 
         public int GetCardsRemaining()
@@ -227,7 +259,7 @@ namespace CentauriCore.Blackjack
 
         public float GetTrueCount()
         {
-            return BlackjackShoe.GetTrueCount(RunningCount, GetTotalShoeCards(), ShoeDrawIndex);
+            return BlackjackShoe.GetTrueCount(RunningCount, GetTotalShoeCards(), VisibleCardsDealt);
         }
     }
 }

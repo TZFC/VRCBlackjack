@@ -29,12 +29,11 @@ namespace CentauriCore.Blackjack
 
         public GameObject PanelRoot;
         public GameObject PreTurnRoot;
-        public GameObject CutDeckRoot;
         public Button NextHandButton;
-        public Button CutDeckButton;
-        public TextMeshProUGUI CutDeckLabel;
-        public Button CutMinusButton;
-        public Button CutPlusButton;
+        public Button HitNormalButton;
+        public Button HitSplitButton;
+        public Button StandButton;
+        public Button SplitButton;
         public Button DoubleButton;
         public Button SurrenderButton;
         public Button EarlySurrenderButton;
@@ -46,7 +45,18 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI PhaseStatusLabel;
         public TextMeshProUGUI HandsSummaryLabel;
 
+        private const float BLINK_DURATION = 1.0f;
+        private const float BLINK_HALF_PERIOD = 0.167f;
+
         private float _nextRefresh = 0f;
+        private bool _blinkActive = false;
+        private float _blinkStartTime = 0f;
+        private float _blinkEndTime = 0f;
+        private bool _blinkPreTurn = false;
+        private Button _blinkBtnA;
+        private Button _blinkBtnB;
+        private Color _blinkColorA = Color.white;
+        private Color _blinkColorB = Color.white;
 
         private void Start()
         {
@@ -55,11 +65,114 @@ namespace CentauriCore.Blackjack
 
         private void Update()
         {
+            if (_blinkActive)
+            {
+                float now = Time.unscaledTime;
+                if (now >= _blinkEndTime)
+                {
+                    ClearBlink();
+                    RefreshView();
+                }
+                else
+                {
+                    bool flashOn = Mathf.FloorToInt((now - _blinkStartTime) / BLINK_HALF_PERIOD) % 2 == 0;
+                    ApplyButtonColor(_blinkBtnA, flashOn ? _blinkColorA : Color.white);
+                    ApplyButtonColor(_blinkBtnB, flashOn ? _blinkColorB : Color.white);
+                }
+            }
+
             if (Time.unscaledTime >= _nextRefresh)
             {
                 _nextRefresh = Time.unscaledTime + 0.1f;
                 RefreshView();
             }
+        }
+
+        public bool IsBlinking()
+        {
+            return _blinkActive && Time.unscaledTime < _blinkEndTime;
+        }
+
+        public void ClearBlink()
+        {
+            ApplyButtonColor(_blinkBtnA, Color.white);
+            ApplyButtonColor(_blinkBtnB, Color.white);
+            _blinkBtnA = null;
+            _blinkBtnB = null;
+            _blinkActive = false;
+            _blinkPreTurn = false;
+        }
+
+        public void TriggerStrategyFeedback(int chosenAction, int bestAction, bool wasSplitHand, bool isEarlySurrenderPhase)
+        {
+            ClearBlink();
+
+            Color green = new Color(0.2f, 1f, 0.35f, 1f);
+            Color red = new Color(1f, 0.2f, 0.2f, 1f);
+            Color blue = new Color(0.2f, 0.55f, 1f, 1f);
+
+            Button chosenBtn = GetButtonForAction(chosenAction, wasSplitHand, isEarlySurrenderPhase);
+            Button bestBtn = GetButtonForAction(bestAction, wasSplitHand, isEarlySurrenderPhase);
+
+            if (chosenAction == bestAction)
+            {
+                _blinkBtnA = chosenBtn;
+                _blinkColorA = green;
+                _blinkBtnB = null;
+            }
+            else
+            {
+                _blinkBtnA = chosenBtn;
+                _blinkColorA = red;
+                _blinkBtnB = bestBtn;
+                _blinkColorB = blue;
+            }
+
+            if (_blinkBtnA == null && _blinkBtnB == null) return;
+
+            _blinkPreTurn = isEarlySurrenderPhase
+                || chosenAction == Controller.ACTION_INSURANCE_YES
+                || chosenAction == Controller.ACTION_INSURANCE_NO
+                || bestAction == Controller.ACTION_INSURANCE_YES
+                || bestAction == Controller.ACTION_INSURANCE_NO;
+
+            _blinkStartTime = Time.unscaledTime;
+            _blinkEndTime = _blinkStartTime + BLINK_DURATION;
+            _blinkActive = true;
+
+            ApplyButtonColor(_blinkBtnA, _blinkColorA);
+            ApplyButtonColor(_blinkBtnB, _blinkColorB);
+            RefreshView();
+        }
+
+        private Button GetButtonForAction(int action, bool wasSplitHand, bool isEarlySurrenderPhase)
+        {
+            if (action == Controller.ACTION_HIT)
+            {
+                return (wasSplitHand && HitSplitButton != null) ? HitSplitButton : HitNormalButton;
+            }
+            if (action == Controller.ACTION_STAND) return StandButton;
+            if (action == Controller.ACTION_DOUBLE) return DoubleButton;
+            if (action == Controller.ACTION_SPLIT) return SplitButton;
+            if (action == Controller.ACTION_SURRENDER)
+            {
+                return isEarlySurrenderPhase ? EarlySurrenderButton : SurrenderButton;
+            }
+            if (action == Controller.ACTION_EARLY_SURRENDER_DECLINE) return DeclineEarlySurrenderButton;
+            if (action == Controller.ACTION_INSURANCE_YES) return InsuranceYesButton;
+            if (action == Controller.ACTION_INSURANCE_NO) return InsuranceNoButton;
+            return null;
+        }
+
+        private void ApplyButtonColor(Button btn, Color color)
+        {
+            if (btn == null || btn.targetGraphic == null) return;
+            btn.targetGraphic.color = color;
+        }
+
+        private bool IsButtonBlinking(Button btn)
+        {
+            return btn != null && IsBlinking() && (btn == _blinkBtnA || btn == _blinkBtnB);
         }
 
         public void RefreshView()
@@ -76,14 +189,14 @@ namespace CentauriCore.Blackjack
             }
 
             bool isLocalActive = isRunning && PlayerController.isOwner && ctrl.localGameActive;
+            bool blinking = IsBlinking();
             if (PanelRoot != null)
             {
-                PanelRoot.SetActive(isLocalActive);
+                PanelRoot.SetActive(isLocalActive || blinking);
             }
-            if (!isLocalActive)
+            if (!isLocalActive && !blinking)
             {
                 if (PreTurnRoot != null) PreTurnRoot.SetActive(false);
-                if (CutDeckRoot != null) CutDeckRoot.SetActive(false);
                 if (SurrenderButton != null) SurrenderButton.gameObject.SetActive(false);
                 if (EarlySurrenderButton != null) EarlySurrenderButton.gameObject.SetActive(false);
                 return;
@@ -96,18 +209,6 @@ namespace CentauriCore.Blackjack
             bool isEarlySurrenderPhase = phase == Controller.PHASE_EARLY_SURRENDER;
             bool isInsurancePhase = phase == Controller.PHASE_INSURANCE;
 
-            if (CutDeckRoot != null)
-            {
-                CutDeckRoot.SetActive(isMyCut);
-            }
-            if (CutDeckLabel != null && isMyCut)
-            {
-                CutDeckLabel.text = "Cut (" + PlayerController.PendingCutPercent.ToString() + "%)";
-            }
-            if (CutDeckButton != null) CutDeckButton.interactable = isMyCut;
-            if (CutMinusButton != null) CutMinusButton.interactable = isMyCut;
-            if (CutPlusButton != null) CutPlusButton.interactable = isMyCut;
-
             bool canDouble = PlayerController.CanDoubleCurrentHand();
             bool canSurr = PlayerController.CanSurrenderCurrentHand();
             bool canDeclineEarly = PlayerController.CanDeclineEarlySurrender();
@@ -116,42 +217,43 @@ namespace CentauriCore.Blackjack
 
             if (DoubleButton != null)
             {
-                DoubleButton.gameObject.SetActive(isPlayerTurn);
+                bool showDouble = isPlayerTurn || IsButtonBlinking(DoubleButton);
+                DoubleButton.gameObject.SetActive(showDouble);
                 DoubleButton.interactable = canDouble;
             }
 
             if (SurrenderButton != null)
             {
-                bool showLateSurr = isPlayerTurn && canSurr;
+                bool showLateSurr = (isPlayerTurn && canSurr) || IsButtonBlinking(SurrenderButton);
                 SurrenderButton.gameObject.SetActive(showLateSurr);
-                SurrenderButton.interactable = showLateSurr;
+                SurrenderButton.interactable = isPlayerTurn && canSurr;
             }
 
             if (PreTurnRoot != null)
             {
-                PreTurnRoot.SetActive(isEarlySurrenderPhase || isInsurancePhase);
+                PreTurnRoot.SetActive(isEarlySurrenderPhase || isInsurancePhase || (blinking && _blinkPreTurn));
             }
 
             if (EarlySurrenderButton != null)
             {
-                EarlySurrenderButton.gameObject.SetActive(isEarlySurrenderPhase && canSurr);
+                EarlySurrenderButton.gameObject.SetActive((isEarlySurrenderPhase && canSurr) || IsButtonBlinking(EarlySurrenderButton));
                 EarlySurrenderButton.interactable = canSurr;
             }
 
             if (DeclineEarlySurrenderButton != null)
             {
-                DeclineEarlySurrenderButton.gameObject.SetActive(isEarlySurrenderPhase && canDeclineEarly);
+                DeclineEarlySurrenderButton.gameObject.SetActive((isEarlySurrenderPhase && canDeclineEarly) || IsButtonBlinking(DeclineEarlySurrenderButton));
                 DeclineEarlySurrenderButton.interactable = canDeclineEarly;
             }
 
             if (InsuranceYesButton != null)
             {
-                InsuranceYesButton.gameObject.SetActive(isInsurancePhase && canInsDecision);
+                InsuranceYesButton.gameObject.SetActive((isInsurancePhase && canInsDecision) || IsButtonBlinking(InsuranceYesButton));
                 InsuranceYesButton.interactable = canBuyIns;
             }
             if (InsuranceNoButton != null)
             {
-                InsuranceNoButton.gameObject.SetActive(isInsurancePhase && canInsDecision);
+                InsuranceNoButton.gameObject.SetActive((isInsurancePhase && canInsDecision) || IsButtonBlinking(InsuranceNoButton));
                 InsuranceNoButton.interactable = canInsDecision;
             }
 

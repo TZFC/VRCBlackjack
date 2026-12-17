@@ -322,7 +322,8 @@ namespace CentauriCore.Blackjack
 
             if (needsCut)
             {
-                CutterSeatIndex = ActivePlayers[0].PlayerNum;
+                int randomIdx = ActivePlayers.Length > 1 ? UnityEngine.Random.Range(0, ActivePlayers.Length) : 0;
+                CutterSeatIndex = ActivePlayers[randomIdx].PlayerNum;
                 RoundPhase = PHASE_CUT_DECK;
                 RequestSerialization();
                 SyncAllSeatsFromController();

@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -52,6 +52,7 @@ namespace CentauriCore.Blackjack
         private int _spawnedCount = 0;
         private GameObject flippedCard;
         private bool _localHoleRevealed = false;
+        private bool _holeCardCounted = false;
 
         private void Start()
         {
@@ -139,6 +140,11 @@ namespace CentauriCore.Blackjack
             if (!HoleCardRevealed)
             {
                 HoleCardRevealed = true;
+                if (!_holeCardCounted && SyncedDealsHoleUpfront && SyncedCardCount > 0 && SyncedCardIndices[0] >= 0 && Deck != null)
+                {
+                    _holeCardCounted = true;
+                    Deck.RevealHiddenCard(SyncedCardIndices[0]);
+                }
                 ReconcileVisualCards();
                 RequestSerialization();
                 if (GameController != null && GameController.AudioController != null)
@@ -226,8 +232,14 @@ namespace CentauriCore.Blackjack
             if (!Networking.IsOwner(gameObject)) return;
             if (SyncedCardCount >= 11 || Deck == null) return;
 
-            int cardIndex = Deck.DrawNextCard();
+            bool isHiddenHole = (SyncedCardCount == 0 && SyncedDealsHoleUpfront && !HoleCardRevealed);
+            int cardIndex = isHiddenHole ? Deck.DrawHiddenCard() : Deck.DrawNextCard();
             if (cardIndex < 0 || cardIndex >= Deck.CardReferences.Length) return;
+
+            if (isHiddenHole)
+            {
+                _holeCardCounted = false;
+            }
 
             if (SyncedCardIndices == null || SyncedCardIndices.Length != 11)
             {
@@ -370,6 +382,7 @@ namespace CentauriCore.Blackjack
             NextDeckPosition = 0;
             SyncedCardCount = 0;
             HoleCardRevealed = false;
+            _holeCardCounted = false;
             localDeckValue = 0;
             TotalDeckValue = 0;
 

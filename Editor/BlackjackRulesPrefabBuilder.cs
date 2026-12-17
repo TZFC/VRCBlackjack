@@ -36,13 +36,18 @@ namespace CentauriCore.Blackjack
         private const string RULES_MANAGER_SCRIPT = "Assets/VRCBlackjack/Scripts/BlackjackRulesManager.cs";
         private const string RULES_PANEL_SCRIPT = "Assets/VRCBlackjack/Scripts/RulesPanelUI.cs";
         private const string PLAYER_ACTION_SCRIPT = "Assets/VRCBlackjack/Scripts/PlayerActionUI.cs";
+        private const string CUT_DECK_VISUAL_SCRIPT = "Assets/VRCBlackjack/Scripts/CutDeckVisual.cs";
+        private const string COUNT_INDICATOR_SCRIPT = "Assets/VRCBlackjack/Scripts/CountIndicatorUI.cs";
+        private const string HOLE_CARD_PREFAB_PATH = "Assets/VRCBlackjack/Prefabs/Card Prefabs/Card Meshes/Empty Card.prefab";
 
         [MenuItem("Tools/VRCBlackjack/Setup Rules & Action UI on Prefabs")]
         public static void SetupPrefabs()
         {
             if (!EnsureProgramAsset<BlackjackRulesManager>(RULES_MANAGER_SCRIPT) ||
                 !EnsureProgramAsset<RulesPanelUI>(RULES_PANEL_SCRIPT) ||
-                !EnsureProgramAsset<PlayerActionUI>(PLAYER_ACTION_SCRIPT))
+                !EnsureProgramAsset<PlayerActionUI>(PLAYER_ACTION_SCRIPT) ||
+                !EnsureProgramAsset<CutDeckVisual>(CUT_DECK_VISUAL_SCRIPT) ||
+                !EnsureProgramAsset<CountIndicatorUI>(COUNT_INDICATOR_SCRIPT))
             {
                 Debug.LogError("[VRCBlackjack] Aborting prefab setup because one or more UdonSharp program assets are missing or failed to compile. Check Console for U# errors.");
                 return;
@@ -169,6 +174,14 @@ namespace CentauriCore.Blackjack
                 actionUI.PanelRoot = overlayGo;
                 player.ActionUI = actionUI;
 
+                Transform hitNormalT = buttonsContainer.Find("HIT NORMAL");
+                Transform hitSplitT = buttonsContainer.Find("HIT SPLIT");
+                Transform splitT = buttonsContainer.Find("SPLIT");
+                if (hitNormalT != null) actionUI.HitNormalButton = hitNormalT.GetComponent<Button>();
+                if (hitSplitT != null) actionUI.HitSplitButton = hitSplitT.GetComponent<Button>();
+                if (splitT != null) actionUI.SplitButton = splitT.GetComponent<Button>();
+                actionUI.StandButton = standTemplate.GetComponent<Button>();
+
                 // Styled buttons inside Player/Buttons (controlled by Active/NotActive turn animations)
                 actionUI.DoubleButton = CloneStyledPlayerButton(
                     standTemplate.gameObject, buttonsContainer, "DOUBLE", "Double",
@@ -206,29 +219,90 @@ namespace CentauriCore.Blackjack
                     standTemplate.gameObject, preTurnGo.transform, "INSURANCE_NO", "No Ins",
                     new Vector2(190f, -1620f), new Vector2(260f, 120f), playerUdon, nameof(Player.DeclineInsurance));
 
-                // Cut Deck controls (shown to designated cutter before dealing a new/reshuffled shoe)
-                GameObject cutDeckGo = new GameObject("CutDeckRoot");
-                cutDeckGo.transform.SetParent(overlayGo.transform, false);
-                RectTransform cutDeckRt = cutDeckGo.AddComponent<RectTransform>();
-                cutDeckRt.anchorMin = new Vector2(0.5f, 0.5f);
-                cutDeckRt.anchorMax = new Vector2(0.5f, 0.5f);
-                cutDeckRt.pivot = new Vector2(0.5f, 0.5f);
-                cutDeckRt.anchoredPosition = Vector2.zero;
-                cutDeckRt.sizeDelta = new Vector2(100f, 100f);
-                actionUI.CutDeckRoot = cutDeckGo;
+                // 3D Cut Deck Visual (scaled to shoe deck count in front of the random cutter player)
+                Transform oldCutVisual = root.transform.Find("CutDeckVisual");
+                if (oldCutVisual != null) Object.DestroyImmediate(oldCutVisual.gameObject);
 
-                actionUI.CutMinusButton = CloneStyledPlayerButton(
-                    standTemplate.gameObject, cutDeckGo.transform, "CUT_MINUS", "-10%",
-                    new Vector2(-290f, -1620f), new Vector2(120f, 110f), playerUdon, nameof(Player._DecreaseCutPercent));
+                GameObject cutVisualGo = new GameObject("CutDeckVisual");
+                cutVisualGo.transform.SetParent(root.transform, false);
+                cutVisualGo.transform.localPosition = new Vector3(0f, 0.89f, 0.72f);
+                cutVisualGo.transform.localRotation = Quaternion.identity;
 
-                actionUI.CutDeckButton = CloneStyledPlayerButton(
-                    standTemplate.gameObject, cutDeckGo.transform, "CUT_DECK", "Cut (50%)",
-                    new Vector2(0f, -1620f), new Vector2(340f, 120f), playerUdon, nameof(Player.CutDeck));
-                actionUI.CutDeckLabel = actionUI.CutDeckButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                CutDeckVisual cutVisual = cutVisualGo.AddUdonSharpComponent<CutDeckVisual>();
+                cutVisual.SeatPlayer = player;
+                cutVisual.HoleCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HOLE_CARD_PREFAB_PATH);
+                UdonBehaviour cutVisualUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(cutVisual);
 
-                actionUI.CutPlusButton = CloneStyledPlayerButton(
-                    standTemplate.gameObject, cutDeckGo.transform, "CUT_PLUS", "+10%",
-                    new Vector2(290f, -1620f), new Vector2(120f, 110f), playerUdon, nameof(Player._IncreaseCutPercent));
+                GameObject cutRootGo = new GameObject("VisualRoot");
+                cutRootGo.transform.SetParent(cutVisualGo.transform, false);
+                cutVisual.VisualRoot = cutRootGo;
+
+                GameObject stackContainerGo = new GameObject("StackContainer");
+                stackContainerGo.transform.SetParent(cutRootGo.transform, false);
+                stackContainerGo.transform.localPosition = Vector3.zero;
+                stackContainerGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                cutVisual.StackContainer = stackContainerGo.transform;
+
+                GameObject cutCanvasGo = CreateWorldCanvas("CutZonesCanvas", cutRootGo.transform, new Vector2(120f, 100f), 0.001f);
+                cutCanvasGo.transform.localPosition = new Vector3(0f, 0.05f, 0.06f);
+                cutCanvasGo.transform.localEulerAngles = new Vector3(15f, 180f, 0f);
+                cutVisual.CutZonesCanvasRect = cutCanvasGo.GetComponent<RectTransform>();
+
+                GameObject slicesGo = new GameObject("Slices");
+                slicesGo.transform.SetParent(cutCanvasGo.transform, false);
+                RectTransform slicesRt = slicesGo.AddComponent<RectTransform>();
+                slicesRt.anchorMin = Vector2.zero;
+                slicesRt.anchorMax = Vector2.one;
+                slicesRt.offsetMin = Vector2.zero;
+                slicesRt.offsetMax = Vector2.zero;
+
+                VerticalLayoutGroup slicesLayout = slicesGo.AddComponent<VerticalLayoutGroup>();
+                slicesLayout.childControlWidth = true;
+                slicesLayout.childControlHeight = true;
+                slicesLayout.childForceExpandWidth = true;
+                slicesLayout.childForceExpandHeight = true;
+                slicesLayout.spacing = 2f;
+
+                for (int pct = 10; pct <= 90; pct += 10)
+                {
+                    bool isMiddle = pct == 50;
+                    Color sliceColor = isMiddle
+                        ? new Color(0.22f, 0.85f, 0.42f, 0.28f)
+                        : new Color(1f, 0.9f, 0.25f, 0.08f);
+                    string sliceLabel = isMiddle ? "CUT" : "";
+                    Button sliceBtn = CreateUdonButton(
+                        "Cut" + pct,
+                        slicesGo.transform,
+                        font,
+                        sliceLabel,
+                        16,
+                        Vector2.zero,
+                        new Vector2(120f, 10f),
+                        sliceColor,
+                        cutVisualUdon,
+                        "_Cut" + pct);
+                    TextMeshProUGUI sliceTmp = sliceBtn.GetComponentInChildren<TextMeshProUGUI>();
+                    if (sliceTmp != null) sliceTmp.raycastTarget = false;
+                }
+
+                TextMeshProUGUI cutPrompt = CreateText(
+                    "CutPrompt",
+                    cutCanvasGo.transform,
+                    font,
+                    "CUT THE DECK\nClick middle of stack",
+                    18,
+                    FontStyles.Bold,
+                    TextAlignmentOptions.Center,
+                    new Vector2(0f, 34f),
+                    new Vector2(260f, 52f),
+                    new Color(1f, 0.90f, 0.42f));
+                cutPrompt.rectTransform.anchorMin = new Vector2(0.5f, 1f);
+                cutPrompt.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+                cutPrompt.enableWordWrapping = true;
+                cutPrompt.raycastTarget = false;
+                LayoutElement promptLe = cutPrompt.gameObject.AddComponent<LayoutElement>();
+                promptLe.ignoreLayout = true;
+                cutVisual.PromptLabel = cutPrompt;
 
                 // "NEXT HAND" button beside "LEAVE GAME" on Player UI/Owner UI/Player UI Canvas (1)
                 Transform ownerCanvas = root.transform.Find("Player UI/Owner UI/Player UI Canvas (1)");
@@ -402,6 +476,38 @@ namespace CentauriCore.Blackjack
                 rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons);
 
                 rulesUI.RuleButtons = ruleButtons.ToArray();
+
+                // Dealer Count Indicator Panel (facing players on opposite side of RulesPanelCanvas)
+                Transform existingCountCanvas = root.transform.Find("CountIndicatorCanvas");
+                if (existingCountCanvas != null)
+                {
+                    Object.DestroyImmediate(existingCountCanvas.gameObject);
+                }
+
+                GameObject countCanvasGo = CreateWorldCanvas("CountIndicatorCanvas", root.transform, new Vector2(360f, 250f), 0.001f);
+                countCanvasGo.transform.localPosition = new Vector3(-1.35f, 1.28f, -0.95f);
+                countCanvasGo.transform.localRotation = Quaternion.Euler(6f, 198f, 0f);
+
+                GameObject countPanel = CreatePanel("Panel", countCanvasGo.transform, new Vector2(360f, 250f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
+                CountIndicatorUI countUI = countCanvasGo.AddUdonSharpComponent<CountIndicatorUI>();
+                countUI.Deck = deck;
+                UdonBehaviour countUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(countUI);
+
+                CreateText("Title", countPanel.transform, font, "SHOE & COUNT", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, 96f), new Vector2(320f, 32f), new Color(1f, 0.86f, 0.38f));
+
+                countUI.CardsRemainingLabel = CreateText("CardsRemaining", countPanel.transform, font, "Cards Left: 312 / 312", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, 48f), new Vector2(320f, 32f), new Color(0.86f, 0.94f, 1f));
+
+                countUI.RunningCountLabel = CreateText("RunningCount", countPanel.transform, font, "Running Count: 0", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, 8f), new Vector2(320f, 32f), new Color(0.58f, 0.96f, 0.65f));
+
+                countUI.TrueCountLabel = CreateText("TrueCount", countPanel.transform, font, "True Count: 0.0", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                    new Vector2(0f, -32f), new Vector2(320f, 32f), new Color(0.58f, 0.96f, 0.65f));
+
+                Button toggleCountsBtn = CreateUdonButton("ToggleCountsBtn", countPanel.transform, font, "HIDE COUNTS", 18,
+                    new Vector2(0f, -88f), new Vector2(240f, 44f), new Color(0.20f, 0.46f, 0.70f), countUdon, nameof(CountIndicatorUI._ToggleShowCounts));
+                countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             }
