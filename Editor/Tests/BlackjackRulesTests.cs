@@ -1,0 +1,564 @@
+/*
+Copyright 2022 CentauriCore
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+ */
+
+using System.Collections.Generic;
+using NUnit.Framework;
+
+namespace CentauriCore.Blackjack.Tests
+{
+    public class BlackjackRulesTests
+    {
+        private static int Card(int rank, int suit = BlackjackCard.SUIT_SPADES)
+        {
+            return BlackjackCard.MakeCardIndex(rank, suit);
+        }
+
+        private static int[] Hand(params int[] cards)
+        {
+            return cards;
+        }
+
+        #region Card & Shoe Tests
+
+        [Test]
+        public void CardMapping_MatchesPrefabIndicesAndRanks()
+        {
+            // Verified against Blackjack.prefab CardReferences:
+            // 0 = 2C, 40 = KC, 44 = QC, 48 = AD, 49 = AC, 50 = AH, 51 = AS
+            Assert.AreEqual(BlackjackCard.RANK_2, BlackjackCard.GetRank(0));
+            Assert.AreEqual(BlackjackCard.SUIT_CLUBS, BlackjackCard.GetSuit(0));
+            Assert.AreEqual(2, BlackjackCard.GetValue(0));
+
+            Assert.AreEqual(BlackjackCard.RANK_KING, BlackjackCard.GetRank(40));
+            Assert.AreEqual(10, BlackjackCard.GetValue(40));
+
+            Assert.AreEqual(BlackjackCard.RANK_QUEEN, BlackjackCard.GetRank(44));
+            Assert.AreEqual(10, BlackjackCard.GetValue(44));
+
+            Assert.AreEqual(BlackjackCard.RANK_ACE, BlackjackCard.GetRank(48));
+            Assert.AreEqual(BlackjackCard.SUIT_DIAMONDS, BlackjackCard.GetSuit(48));
+            Assert.AreEqual(BlackjackCard.RANK_ACE, BlackjackCard.GetRank(49));
+            Assert.AreEqual(BlackjackCard.SUIT_CLUBS, BlackjackCard.GetSuit(49));
+            Assert.AreEqual(BlackjackCard.RANK_ACE, BlackjackCard.GetRank(50));
+            Assert.AreEqual(BlackjackCard.SUIT_HEARTS, BlackjackCard.GetSuit(50));
+            Assert.AreEqual(BlackjackCard.RANK_ACE, BlackjackCard.GetRank(51));
+            Assert.AreEqual(BlackjackCard.SUIT_SPADES, BlackjackCard.GetSuit(51));
+
+            for (int i = 0; i < 52; i++)
+            {
+                int r = BlackjackCard.GetRank(i);
+                int s = BlackjackCard.GetSuit(i);
+                Assert.That(r, Is.InRange(2, 14), $"Invalid rank at {i}");
+                Assert.That(s, Is.InRange(0, 3), $"Invalid suit at {i}");
+                Assert.AreEqual(i, BlackjackCard.MakeCardIndex(r, s), $"Roundtrip failed at {i}");
+            }
+        }
+
+        [Test]
+        public void Shoe_ExactMultiDeckCounts_No999Bug_AndHiLoZeroSum()
+        {
+            int[] shoe = BlackjackShoe.BuildOrderedShoe(6);
+            Assert.AreEqual(6 * 52, shoe.Length);
+
+            BlackjackShoe.ShuffleShoeSeeded(shoe, 12345);
+
+            int[] counts = new int[52];
+            int runningHiLo = 0;
+            for (int i = 0; i < shoe.Length; i++)
+            {
+                counts[shoe[i]]++;
+                runningHiLo += BlackjackCard.GetHiLoValue(shoe[i]);
+            }
+
+            // Every card appears exactly 6 times (no 999 bug at index 0)
+            for (int c = 0; c < 52; c++)
+            {
+                Assert.AreEqual(6, counts[c], $"Card {c} count mismatch");
+            }
+
+            // Full shoe is balanced in Hi-Lo
+            Assert.AreEqual(0, runningHiLo);
+        }
+
+        [Test]
+        public void Shoe_PenetrationAndTrueCount_CalculatedCorrectly()
+        {
+            // 6 decks = 312 cards, 75% pen => reshuffle at >= 234 dealt
+            Assert.IsFalse(BlackjackShoe.NeedsReshuffle(312, 233, 75));
+            Assert.IsTrue(BlackjackShoe.NeedsReshuffle(312, 234, 75));
+
+            // 156 cards dealt out of 312 => 3.0 decks remaining => RC +6 => TC +2.0
+            float tc = BlackjackShoe.GetTrueCount(6, 312, 156);
+            Assert.AreEqual(2.0f, tc, 0.001f);
+        }
+
+        #endregion
+
+        #region Hand Evaluation Tests
+
+        [Test]
+        public void HandEvaluation_HardSoftAndMultipleAces()
+        {
+            int[] a7 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_7));
+            Assert.AreEqual(18, BlackjackRulesEngine.EvaluateHandTotal(a7, 0, 2));
+            Assert.IsTrue(BlackjackRulesEngine.IsSoftHand(a7, 0, 2));
+
+            // A + 7 + 9 = 17 (hard, Ace demoted to 1)
+            int[] a79 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_7), Card(BlackjackCard.RANK_9));
+            Assert.AreEqual(17, BlackjackRulesEngine.EvaluateHandTotal(a79, 0, 3));
+            Assert.IsFalse(BlackjackRulesEngine.IsSoftHand(a79, 0, 3));
+
+            // A + A + 9 = 21 (soft: 11 + 1 + 9)
+            int[] aa9 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_9));
+            Assert.AreEqual(21, BlackjackRulesEngine.EvaluateHandTotal(aa9, 0, 3));
+            Assert.IsTrue(BlackjackRulesEngine.IsSoftHand(aa9, 0, 3));
+
+            // K + Q + 5 = 25 (bust)
+            int[] kq5 = Hand(Card(BlackjackCard.RANK_KING), Card(BlackjackCard.RANK_QUEEN), Card(BlackjackCard.RANK_5));
+            Assert.AreEqual(25, BlackjackRulesEngine.EvaluateHandTotal(kq5, 0, 3));
+            Assert.IsTrue(BlackjackRulesEngine.IsBust(kq5, 0, 3));
+        }
+
+        [Test]
+        public void NaturalBlackjack_VsThreeCard21_VsSplit21()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int[] bj = Hand(Card(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_SPADES), Card(BlackjackCard.RANK_KING, BlackjackCard.SUIT_SPADES));
+            int[] threeCard21 = Hand(Card(BlackjackCard.RANK_7), Card(BlackjackCard.RANK_7), Card(BlackjackCard.RANK_7));
+
+            Assert.IsTrue(BlackjackRulesEngine.IsNaturalBlackjack(bj, 0, 2, false, classic));
+            Assert.IsTrue(BlackjackRulesEngine.IsSuitedBlackjack(bj, 0, 2, false, classic));
+            Assert.IsFalse(BlackjackRulesEngine.IsNaturalBlackjack(threeCard21, 0, 3, false, classic));
+            Assert.IsFalse(BlackjackRulesEngine.IsNaturalBlackjack(bj, 0, 2, true, classic));
+
+            int[] splitBjAllowed = BlackjackRuleConfig.CloneRules(classic);
+            splitBjAllowed[BlackjackRuleConfig.RULE_SPLIT_21_IS_BLACKJACK] = 1;
+            Assert.IsTrue(BlackjackRulesEngine.IsNaturalBlackjack(bj, 0, 2, true, splitBjAllowed));
+        }
+
+        #endregion
+
+        #region Split Rules (Resplit Aces, DASA, HASA, Matching, Max Hands)
+
+        [Test]
+        public void Rule1_ResplitAces_ToggledOnVsOff_AndMaxSplitHands()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] pairAces = Hand(Card(BlackjackCard.RANK_ACE, 0), Card(BlackjackCard.RANK_ACE, 1));
+
+            // Resplit Aces ON (Classic): allowed up to MaxSplitHands=4
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(pairAces, 0, 2, true, 2, false, false, false, 20, 100, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(pairAces, 0, 2, true, 3, false, false, false, 20, 100, true, rules));
+            // At max hands (4), cannot split further
+            Assert.IsFalse(BlackjackRulesEngine.CanSplit(pairAces, 0, 2, true, 4, false, false, false, 20, 100, true, rules));
+
+            // Resplit Aces OFF (Vegas): initial A-A (isSplitAce=false, activeHands=1) CAN split,
+            // but post-split A-A (isSplitAce=true, activeHands=2) CANNOT resplit
+            rules[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES] = 0;
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(pairAces, 0, 2, false, 1, false, false, false, 20, 100, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanSplit(pairAces, 0, 2, true, 2, false, false, false, 20, 100, true, rules));
+        }
+
+        [Test]
+        public void Rule2_DoubleAfterSplitAces_IndependentFromRegularDAS()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] aceNine = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_9));
+            int[] eightThree = Hand(Card(BlackjackCard.RANK_8), Card(BlackjackCard.RANK_3));
+
+            // Classic: DASA = 1 -> can double split Ace hand
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(aceNine, 0, 2, true, true, false, false, false, 20, 100, true, rules));
+
+            // Turn off DASA while keeping DAS = 1: split Aces cannot double, split 8s still can
+            rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT_ACES] = 0;
+            rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT] = 1;
+            Assert.IsFalse(BlackjackRulesEngine.CanDouble(aceNine, 0, 2, true, true, false, false, false, 20, 100, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(eightThree, 0, 2, true, false, false, false, false, 20, 100, true, rules));
+        }
+
+        [Test]
+        public void Rule3_HitAfterSplitAces_AndAutoStandLogic()
+        {
+            int[] rules = BlackjackRuleConfig.CreateVegasRules();
+            int[] aceFive = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_5));
+            int[] aceAce = Hand(Card(BlackjackCard.RANK_ACE, 0), Card(BlackjackCard.RANK_ACE, 1));
+
+            // Vegas: RSA=0, DASA=0, HASA=0 -> cannot hit and auto-stands immediately
+            Assert.IsFalse(BlackjackRulesEngine.CanHit(aceFive, 0, 2, true, false, false, false, rules));
+            Assert.IsTrue(BlackjackRulesEngine.ShouldAutoStandAfterSplitAceDeal(aceFive, 0, 2, true, 2, 20, 100, true, rules));
+
+            // If RSA=1 only, A+5 auto-stands, but A+A does NOT auto-stand (player can resplit!)
+            rules[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES] = 1;
+            Assert.IsTrue(BlackjackRulesEngine.ShouldAutoStandAfterSplitAceDeal(aceFive, 0, 2, true, 2, 20, 100, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldAutoStandAfterSplitAceDeal(aceAce, 0, 2, true, 2, 20, 100, true, rules));
+
+            // If HASA=1, player can hit A+5 and does NOT auto-stand
+            rules[BlackjackRuleConfig.RULE_ALLOW_HIT_AFTER_SPLIT_ACES] = 1;
+            Assert.IsTrue(BlackjackRulesEngine.CanHit(aceFive, 0, 2, true, false, false, false, rules));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldAutoStandAfterSplitAceDeal(aceFive, 0, 2, true, 2, 20, 100, true, rules));
+        }
+
+        [Test]
+        public void SplitMatching_AnyTenValueVsExactRankOnly()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] kq = Hand(Card(BlackjackCard.RANK_KING), Card(BlackjackCard.RANK_QUEEN));
+            int[] kk = Hand(Card(BlackjackCard.RANK_KING, 0), Card(BlackjackCard.RANK_KING, 1));
+
+            rules[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] = 0;
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(kq, 0, 2, false, 1, false, false, false, 20, 100, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(kk, 0, 2, false, 1, false, false, false, 20, 100, true, rules));
+
+            rules[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] = 1;
+            Assert.IsFalse(BlackjackRulesEngine.CanSplit(kq, 0, 2, false, 1, false, false, false, 20, 100, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanSplit(kk, 0, 2, false, 1, false, false, false, 20, 100, true, rules));
+        }
+
+        [Test]
+        public void SplitHands_IndependentBetsAndSettlement_NoFourXBetBug()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int bet = 20; // 10 chips = 20 half-chips
+
+            // Hand 0 doubled to 40 half-chips and wins; Hand 1 stays 20 half-chips and loses
+            int[] h0 = Hand(Card(BlackjackCard.RANK_8), Card(BlackjackCard.RANK_3), Card(BlackjackCard.RANK_9)); // 20
+            int[] h1 = Hand(Card(BlackjackCard.RANK_8), Card(BlackjackCard.RANK_9)); // 17
+            int[] dealer = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_8)); // 18
+
+            int delta0 = BlackjackRulesEngine.SettleHand(h0, 0, 3, true, false, true, false, bet, bet * 2, dealer, 2, classic);
+            int delta1 = BlackjackRulesEngine.SettleHand(h1, 0, 2, true, true, false, false, bet, bet, dealer, 2, classic);
+
+            Assert.AreEqual(+40, delta0); // +20 chips
+            Assert.AreEqual(-20, delta1); // -10 chips
+            Assert.AreEqual(+20, delta0 + delta1); // Net +10 chips (previous buggy code could lose/gain 4x!)
+        }
+
+        #endregion
+
+        #region Surrender Rules
+
+        [Test]
+        public void Rule4_Surrender_NoneLateEarlyAfterSplitAndVsAce()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] p16 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_6));
+            int tenUp = Card(BlackjackCard.RANK_10);
+            int aceUp = Card(BlackjackCard.RANK_ACE);
+
+            // None
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_NONE;
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, tenUp, false, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, tenUp, true, rules));
+
+            // Late Surrender: allowed during player turn (after peek), NOT before peek
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_LATE;
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, tenUp, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, tenUp, false, rules));
+
+            // Early Surrender: allowed before peek, NOT after peek
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_EARLY;
+            Assert.IsTrue(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, aceUp, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, aceUp, false, rules));
+
+            // Surrender vs Ace disallowed
+            rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_VS_ACE] = 0;
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, aceUp, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanSurrender(p16, 0, 2, false, false, false, false, tenUp, true, rules));
+
+            // Surrender after split toggle
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_LATE;
+            rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_AFTER_SPLIT] = 0;
+            Assert.IsFalse(BlackjackRulesEngine.CanSurrender(p16, 0, 2, true, false, false, false, tenUp, false, rules));
+            rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_AFTER_SPLIT] = 1;
+            Assert.IsTrue(BlackjackRulesEngine.CanSurrender(p16, 0, 2, true, false, false, false, tenUp, false, rules));
+        }
+
+        [Test]
+        public void Surrender_Settlement_HalfBetLossEvenOnOddChips_AndEarlySurvivesDealerBJ()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_EARLY;
+
+            int[] p16 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_6));
+            int[] dealerBj = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_KING));
+
+            // Bet 5 chips = 10 half-chips -> surrender loses 5 half-chips (2.5 chips)
+            int delta = BlackjackRulesEngine.SettleHand(p16, 0, 2, false, false, false, true, 10, 10, dealerBj, 2, rules);
+            Assert.AreEqual(-5, delta);
+        }
+
+        #endregion
+
+        #region Dealer S17 vs H17 & Peek Rules
+
+        [Test]
+        public void Rule5_DealerSoft17_StandVsHit()
+        {
+            int[] s17 = BlackjackRuleConfig.CreateClassicRules();
+            int[] h17 = BlackjackRuleConfig.CreateVegasRules();
+
+            int[] soft17 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_6));
+            int[] hard17 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_7));
+            int[] demotedHard17 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_6), Card(BlackjackCard.RANK_10));
+            int[] soft18 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_7));
+            int[] soft16 = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_5));
+
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerHit(soft17, 2, s17));
+            Assert.IsTrue(BlackjackRulesEngine.ShouldDealerHit(soft17, 2, h17));
+
+            // Hard 17 always stands under both
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerHit(hard17, 2, s17));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerHit(hard17, 2, h17));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerHit(demotedHard17, 3, h17));
+
+            // Soft 18 stands under both; Soft 16 hits under both
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerHit(soft18, 2, h17));
+            Assert.IsTrue(BlackjackRulesEngine.ShouldDealerHit(soft16, 2, s17));
+        }
+
+        [Test]
+        public void DealerPeek_AmericanVsENHC_VsOBO()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] dealerBj = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_KING));
+            int[] p19 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_9));
+
+            // American Peek: deals hole card upfront and peeks on A or 10
+            Assert.IsTrue(BlackjackRulesEngine.DealerDealsHoleCardUpfront(rules));
+            Assert.IsTrue(BlackjackRulesEngine.ShouldDealerPeek(Card(BlackjackCard.RANK_ACE), rules));
+            Assert.IsTrue(BlackjackRulesEngine.ShouldDealerPeek(Card(BlackjackCard.RANK_10), rules));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerPeek(Card(BlackjackCard.RANK_9), rules));
+
+            // ENHC: player doubled from 20 to 40 half-chips loses full 40
+            rules[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC;
+            Assert.IsFalse(BlackjackRulesEngine.DealerDealsHoleCardUpfront(rules));
+            Assert.AreEqual(-40, BlackjackRulesEngine.SettleHand(p19, 0, 2, false, false, true, false, 20, 40, dealerBj, 2, rules));
+            Assert.AreEqual(-20, BlackjackRulesEngine.SettleHand(p19, 0, 2, true, true, false, false, 20, 20, dealerBj, 2, rules));
+
+            // ENHC OBO: doubled hand loses only original 20, additional split hand loses 0
+            rules[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC_OBO;
+            Assert.AreEqual(-20, BlackjackRulesEngine.SettleHand(p19, 0, 2, false, false, true, false, 20, 40, dealerBj, 2, rules));
+            Assert.AreEqual(0, BlackjackRulesEngine.SettleHand(p19, 0, 2, true, true, false, false, 20, 20, dealerBj, 2, rules));
+        }
+
+        #endregion
+
+        #region Payouts, Double Down, Insurance, Five-Card Charlie
+
+        [Test]
+        public void Rule6_BlackjackPayouts_AlwaysAtLeast3To2_AndSuited2To1()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int bet5Chips = 10; // 10 half-chips
+
+            int[] offsuitBj = Hand(Card(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_SPADES), Card(BlackjackCard.RANK_KING, BlackjackCard.SUIT_HEARTS));
+            int[] suitedBj = Hand(Card(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_SPADES), Card(BlackjackCard.RANK_KING, BlackjackCard.SUIT_SPADES));
+            int[] dealer18 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_8));
+            int[] dealerBj = Hand(Card(BlackjackCard.RANK_ACE, BlackjackCard.SUIT_CLUBS), Card(BlackjackCard.RANK_QUEEN, BlackjackCard.SUIT_DIAMONDS));
+
+            // Standard 3:2 on 5 chips = +7.5 chips (+15 half-chips)
+            Assert.AreEqual(15, BlackjackRulesEngine.SettleHand(offsuitBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealer18, 2, rules));
+            Assert.AreEqual(15, BlackjackRulesEngine.SettleHand(suitedBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealer18, 2, rules));
+
+            // Suited BJ pays 2:1 enabled -> suited = +20 half-chips (10 chips), offsuit = +15 half-chips (7.5 chips)
+            rules[BlackjackRuleConfig.RULE_SUITED_BJ_PAYS_2_TO_1] = 1;
+            Assert.AreEqual(20, BlackjackRulesEngine.SettleHand(suitedBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealer18, 2, rules));
+            Assert.AreEqual(15, BlackjackRulesEngine.SettleHand(offsuitBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealer18, 2, rules));
+
+            // All BJ pays 2:1
+            rules[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT] = BlackjackRuleConfig.BJ_PAYOUT_2_TO_1;
+            Assert.AreEqual(20, BlackjackRulesEngine.SettleHand(offsuitBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealer18, 2, rules));
+
+            // BJ vs BJ always pushes (0)
+            Assert.AreEqual(0, BlackjackRulesEngine.SettleHand(suitedBj, 0, 2, false, false, false, false, bet5Chips, bet5Chips, dealerBj, 2, rules));
+
+            // SanitizeRules enforces BJ payout >= 3:2 (cannot be negative or out of bounds)
+            rules[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT] = -5;
+            BlackjackRuleConfig.SanitizeRules(rules);
+            Assert.AreEqual(BlackjackRuleConfig.BJ_PAYOUT_3_TO_2, rules[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT]);
+        }
+
+        [Test]
+        public void DoubleDown_RestrictionsAndChipAffordability()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] hand8 = Hand(Card(BlackjackCard.RANK_5), Card(BlackjackCard.RANK_3));
+            int[] hand9 = Hand(Card(BlackjackCard.RANK_5), Card(BlackjackCard.RANK_4));
+            int[] hand10 = Hand(Card(BlackjackCard.RANK_6), Card(BlackjackCard.RANK_4));
+            int[] hand10_3cards = Hand(Card(BlackjackCard.RANK_4), Card(BlackjackCard.RANK_3), Card(BlackjackCard.RANK_3));
+
+            // Any 2 cards
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(hand8, 0, 2, false, false, false, false, false, 20, 40, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanDouble(hand10_3cards, 0, 3, false, false, false, false, false, 20, 40, true, rules));
+            // Not enough chips
+            Assert.IsFalse(BlackjackRulesEngine.CanDouble(hand8, 0, 2, false, false, false, false, false, 20, 10, true, rules));
+
+            // 9/10/11 only
+            rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION] = BlackjackRuleConfig.DOUBLE_9_10_11;
+            Assert.IsFalse(BlackjackRulesEngine.CanDouble(hand8, 0, 2, false, false, false, false, false, 20, 40, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(hand9, 0, 2, false, false, false, false, false, 20, 40, true, rules));
+
+            // 10/11 only
+            rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION] = BlackjackRuleConfig.DOUBLE_10_11;
+            Assert.IsFalse(BlackjackRulesEngine.CanDouble(hand9, 0, 2, false, false, false, false, false, 20, 40, true, rules));
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(hand10, 0, 2, false, false, false, false, false, 20, 40, true, rules));
+
+            // Any # cards
+            rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION] = BlackjackRuleConfig.DOUBLE_ANY_CARDS;
+            Assert.IsTrue(BlackjackRulesEngine.CanDouble(hand10_3cards, 0, 3, false, false, false, false, false, 20, 40, true, rules));
+        }
+
+        [Test]
+        public void Insurance_AvailabilityAndSettlement()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int aceUp = Card(BlackjackCard.RANK_ACE);
+            int tenUp = Card(BlackjackCard.RANK_10);
+
+            Assert.IsTrue(BlackjackRulesEngine.CanTakeInsurance(aceUp, false, 20, 10, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanTakeInsurance(tenUp, false, 20, 10, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanTakeInsurance(aceUp, true, 20, 10, true, rules));
+            Assert.IsFalse(BlackjackRulesEngine.CanTakeInsurance(aceUp, false, 20, 8, true, rules)); // need 10 half-chips
+
+            rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] = 0;
+            Assert.IsFalse(BlackjackRulesEngine.CanTakeInsurance(aceUp, false, 20, 100, true, rules));
+
+            Assert.AreEqual(+20, BlackjackRulesEngine.SettleInsurance(10, true));
+            Assert.AreEqual(-10, BlackjackRulesEngine.SettleInsurance(10, false));
+        }
+
+        [Test]
+        public void FiveCardCharlie_BeatsDealer20_LosesToDealerBJ()
+        {
+            int[] rules = BlackjackRuleConfig.CreateClassicRules();
+            int[] fiveCards18 = Hand(
+                Card(BlackjackCard.RANK_2),
+                Card(BlackjackCard.RANK_3),
+                Card(BlackjackCard.RANK_4),
+                Card(BlackjackCard.RANK_4),
+                Card(BlackjackCard.RANK_5)
+            );
+            int[] dealer20 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_KING));
+            int[] dealerBj = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_KING));
+
+            // Off: 18 loses to 20
+            Assert.AreEqual(-20, BlackjackRulesEngine.SettleHand(fiveCards18, 0, 5, false, false, false, false, 20, 20, dealer20, 2, rules));
+
+            // On: 5-card 18 beats dealer 20, stops hitting, still loses to dealer BJ
+            rules[BlackjackRuleConfig.RULE_FIVE_CARD_CHARLIE] = 1;
+            Assert.IsFalse(BlackjackRulesEngine.CanHit(fiveCards18, 0, 5, false, false, false, false, rules));
+            Assert.AreEqual(+20, BlackjackRulesEngine.SettleHand(fiveCards18, 0, 5, false, false, false, false, 20, 20, dealer20, 2, rules));
+            Assert.AreEqual(-20, BlackjackRulesEngine.SettleHand(fiveCards18, 0, 5, false, false, false, false, 20, 20, dealerBj, 2, rules));
+        }
+
+        #endregion
+
+        #region Presets & Serialization Tests
+
+        [Test]
+        public void BuiltInPresets_ClassicAndVegas_MatchRequirements()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            Assert.AreEqual(0, classic[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17]); // S17
+            Assert.AreEqual(1, classic[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES]);
+            Assert.AreEqual(1, classic[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT_ACES]);
+            Assert.AreEqual(1, classic[BlackjackRuleConfig.RULE_ALLOW_HIT_AFTER_SPLIT_ACES]);
+            Assert.AreEqual(BlackjackRuleConfig.BJ_PAYOUT_3_TO_2, classic[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT]);
+
+            int[] vegas = BlackjackRuleConfig.CreateVegasRules();
+            Assert.AreEqual(1, vegas[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17]); // H17
+            Assert.AreEqual(0, vegas[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES]);
+            Assert.AreEqual(0, vegas[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT_ACES]);
+            Assert.AreEqual(0, vegas[BlackjackRuleConfig.RULE_ALLOW_HIT_AFTER_SPLIT_ACES]);
+            Assert.AreEqual(BlackjackRuleConfig.BJ_PAYOUT_3_TO_2, vegas[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT]);
+        }
+
+        [Test]
+        public void CustomPresets_SaveLoadOverwriteDelete_AndProtection()
+        {
+            string blob = "";
+            int[] custom = BlackjackRuleConfig.CreateClassicRules();
+            custom[BlackjackRuleConfig.RULE_SUITED_BJ_PAYS_2_TO_1] = 1;
+            custom[BlackjackRuleConfig.RULE_FIVE_CARD_CHARLIE] = 1;
+            custom[BlackjackRuleConfig.RULE_DECK_COUNT] = 2;
+
+            // Cannot overwrite built-ins or empty
+            bool ok;
+            string err;
+            blob = BlackjackRuleConfig.UpsertCustomPreset(blob, "Classic", custom, out ok, out err);
+            Assert.IsFalse(ok);
+            blob = BlackjackRuleConfig.UpsertCustomPreset(blob, "vegas", custom, out ok, out err);
+            Assert.IsFalse(ok);
+            blob = BlackjackRuleConfig.UpsertCustomPreset(blob, "   ", custom, out ok, out err);
+            Assert.IsFalse(ok);
+
+            // Save custom preset with special separator chars sanitized
+            blob = BlackjackRuleConfig.UpsertCustomPreset(blob, "My|2D=Charlie", custom, out ok, out err);
+            Assert.IsTrue(ok, err);
+
+            string[] names = BlackjackRuleConfig.GetAllPresetNames(blob);
+            Assert.AreEqual(3, names.Length);
+            Assert.AreEqual("Classic", names[0]);
+            Assert.AreEqual("Vegas", names[1]);
+            Assert.AreEqual("My2DCharlie", names[2]);
+
+            int[] loaded = BlackjackRuleConfig.GetPresetRulesByIndex(blob, 2);
+            Assert.IsTrue(BlackjackRuleConfig.RulesEqual(custom, loaded));
+
+            // Overwrite same custom preset (case-insensitive)
+            custom[BlackjackRuleConfig.RULE_DECK_COUNT] = 8;
+            blob = BlackjackRuleConfig.UpsertCustomPreset(blob, "my2dcharlie", custom, out ok, out err);
+            Assert.IsTrue(ok, err);
+            Assert.AreEqual(3, BlackjackRuleConfig.GetAllPresetNames(blob).Length);
+            Assert.AreEqual(8, BlackjackRuleConfig.GetPresetRulesByIndex(blob, 2)[BlackjackRuleConfig.RULE_DECK_COUNT]);
+
+            // Cannot delete built-in
+            blob = BlackjackRuleConfig.DeleteCustomPreset(blob, "Classic", out ok, out err);
+            Assert.IsFalse(ok);
+
+            // Delete custom
+            blob = BlackjackRuleConfig.DeleteCustomPreset(blob, "My2DCharlie", out ok, out err);
+            Assert.IsTrue(ok, err);
+            Assert.AreEqual(2, BlackjackRuleConfig.GetAllPresetNames(blob).Length);
+        }
+
+        [Test]
+        public void RuleSerialization_RoundTripsAll19Rules()
+        {
+            int[] rules = BlackjackRuleConfig.CreateVegasRules();
+            rules[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_EARLY;
+            rules[BlackjackRuleConfig.RULE_BLACKJACK_PAYOUT] = BlackjackRuleConfig.BJ_PAYOUT_2_TO_1;
+            rules[BlackjackRuleConfig.RULE_SUITED_BJ_PAYS_2_TO_1] = 1;
+            rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION] = BlackjackRuleConfig.DOUBLE_9_10_11;
+            rules[BlackjackRuleConfig.RULE_MAX_SPLIT_HANDS] = 3;
+            rules[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] = 1;
+            rules[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC_OBO;
+            rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] = 0;
+            rules[BlackjackRuleConfig.RULE_FIVE_CARD_CHARLIE] = 1;
+            rules[BlackjackRuleConfig.RULE_SPLIT_21_IS_BLACKJACK] = 1;
+            rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_AFTER_SPLIT] = 1;
+            rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_VS_ACE] = 0;
+            rules[BlackjackRuleConfig.RULE_DECK_COUNT] = 1;
+            rules[BlackjackRuleConfig.RULE_PENETRATION_PERCENT] = 85;
+
+            string serialized = BlackjackRuleConfig.SerializeRules(rules);
+            int[] restored = BlackjackRuleConfig.DeserializeRules(serialized);
+            Assert.IsTrue(BlackjackRuleConfig.RulesEqual(rules, restored));
+        }
+
+        #endregion
+    }
+}
