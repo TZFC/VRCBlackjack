@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -40,8 +40,8 @@ namespace CentauriCore.Blackjack
         [HideInInspector] public bool isSplitDeck;
         public TextMeshProUGUI DealerValueDisplay;
 
-        // Visual tracking for primary hand (slot 0) and extra split hands (slots 1..2 on SplitDeck for hands 2 & 3)
-        private const int MAX_SLOTS_PER_DECK = 3;
+        // Visual tracking for up to MAX_HANDS (4) hands on NormalDeck in a unified non-overlapping layout.
+        private const int MAX_SLOTS_PER_DECK = BlackjackRulesEngine.MAX_HANDS;
         private GameObject[] _spawnedCards = new GameObject[MAX_SLOTS_PER_DECK * BlackjackRulesEngine.MAX_CARDS_PER_HAND];
         private int[] _spawnedCardIds = new int[MAX_SLOTS_PER_DECK * BlackjackRulesEngine.MAX_CARDS_PER_HAND];
         private bool _idsInitialized = false;
@@ -69,18 +69,30 @@ namespace CentauriCore.Blackjack
         }
 
         /// <summary>
-        /// Renders up to 3 hands on this deck (NormalDeck renders hand 0 in slot 0;
-        /// SplitDeck renders hand 1 in slot 0, hand 2 in slot 1, hand 3 in slot 2).
+        /// Legacy single-hand wrapper forwarding to SyncVisualForHand.
         /// </summary>
         public void SyncVisualForSlot(int visualSlot, int[] flatCards, int handOffset, int cardCount, bool isActiveHand)
+        {
+            SyncVisualForHand(visualSlot, 1, flatCards, handOffset, cardCount, isActiveHand);
+        }
+
+        /// <summary>
+        /// Renders up to 4 hands cleanly side-by-side without overlapping. When totalActiveHands >= 2,
+        /// all hands fan horizontally relative to the card layout root and the active hand slides slightly forward.
+        /// </summary>
+        public void SyncVisualForHand(int visualSlot, int totalActiveHands, int[] flatCards, int handOffset, int cardCount, bool isActiveHand)
         {
             EnsureInitialized();
             if (visualSlot < 0 || visualSlot >= MAX_SLOTS_PER_DECK) return;
             if (Deck == null || Deck.CardReferences == null || DeckPositions == null) return;
 
+            Transform layoutRoot = (DeckPositions.Length > 0 && DeckPositions[0] != null && DeckPositions[0].parent != null)
+                ? DeckPositions[0].parent
+                : transform;
+
             int baseIdx = visualSlot * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
 
-            // Update card slot visuals
+            // Update card slot visuals and always reconcile transforms so split/hand transitions never overlap
             for (int c = 0; c < BlackjackRulesEngine.MAX_CARDS_PER_HAND; c++)
             {
                 int slotIdx = baseIdx + c;
@@ -100,18 +112,7 @@ namespace CentauriCore.Blackjack
 
                     if (desiredCardId >= 0 && desiredCardId < Deck.CardReferences.Length && c < DeckPositions.Length)
                     {
-                        Transform anchor = DeckPositions[c];
                         Transform card = Instantiate(Deck.CardReferences[desiredCardId]).transform;
-                        card.SetParent(anchor);
-
-                        Vector3 posOffset = Vector3.zero;
-                        if (visualSlot > 0)
-                        {
-                            // Place extra split hands (Hand 3 and Hand 4) neatly offset next to Hand 2
-                            posOffset = transform.right * (0.16f * visualSlot) + transform.up * (0.004f * visualSlot);
-                        }
-                        card.SetPositionAndRotation(anchor.position + posOffset, anchor.rotation);
-
                         Animator anim = card.GetComponent<Animator>();
                         if (anim != null)
                         {
@@ -129,9 +130,38 @@ namespace CentauriCore.Blackjack
                         DeckAnimators[c] = null;
                     }
                 }
+
+                if (_spawnedCards[slotIdx] != null && c < DeckPositions.Length && DeckPositions[c] != null)
+                {
+                    Transform card = _spawnedCards[slotIdx].transform;
+                    if (totalActiveHands <= 1)
+                    {
+                        Transform anchor = DeckPositions[c];
+                        if (card.parent != anchor)
+                        {
+                            card.SetParent(anchor, false);
+                        }
+                        card.localPosition = Vector3.zero;
+                        card.localRotation = Quaternion.identity;
+                    }
+                    else
+                    {
+                        if (card.parent != layoutRoot)
+                        {
+                            card.SetParent(layoutRoot, false);
+                        }
+                        float spacing = totalActiveHands == 2 ? 0.24f : (totalActiveHands == 3 ? 0.19f : 0.155f);
+                        float handCenterX = ((totalActiveHands - 1) * 0.5f - visualSlot) * spacing;
+                        float cardX = handCenterX - c * 0.018f;
+                        float cardY = (isActiveHand ? 0.004f : 0f) + c * 0.0012f;
+                        float cardZ = (isActiveHand ? 0.032f : 0f) - c * 0.026f;
+                        card.localPosition = new Vector3(cardX, cardY, cardZ);
+                        card.localRotation = Quaternion.identity;
+                    }
+                }
             }
 
-            // Primary slot drives localDeckValue, IsBust, and DealerValueDisplay
+            // Primary slot drives localDeckValue, IsBust, and DealerValueDisplay for single-hand display
             if (visualSlot == 0)
             {
                 int total = BlackjackRulesEngine.EvaluateHandTotal(flatCards, handOffset, cardCount);
@@ -153,7 +183,7 @@ namespace CentauriCore.Blackjack
                     }
                 }
 
-                if (DealerValueDisplay != null)
+                if (DealerValueDisplay != null && totalActiveHands <= 1)
                 {
                     if (cardCount <= 0)
                     {
@@ -168,6 +198,17 @@ namespace CentauriCore.Blackjack
                         DealerValueDisplay.text = total.ToString();
                     }
                 }
+            }
+        }
+
+        public void SetMultiHandValueDisplay(string summaryText, int primaryTotal, bool anyBust)
+        {
+            localDeckValue = primaryTotal > 0 ? primaryTotal : 1;
+            TotalDeckValue = localDeckValue;
+            IsBust = anyBust;
+            if (DealerValueDisplay != null)
+            {
+                DealerValueDisplay.text = summaryText;
             }
         }
 

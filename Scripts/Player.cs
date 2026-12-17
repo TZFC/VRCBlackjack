@@ -71,6 +71,8 @@ namespace CentauriCore.Blackjack
         private int _turnVisualGen = 0;
         private int _hiddenTurnTargetGen = 0;
         private int _lastBaseBetHalfChips = 0;
+        private float _lastActionTime = -10f;
+        private const float ACTION_DEBOUNCE_SECONDS = 0.25f;
 
         public bool isRunningProperty
         {
@@ -217,31 +219,47 @@ namespace CentauriCore.Blackjack
             bool hasSplit = activeHands > 1;
             HasSplit = hasSplit;
 
-            // Sync visual cards on NormalDeck (hand 0) & SplitDeck (hands 1..3)
+            // Render ALL hands (0..3) side-by-side inside NormalDeck; keep SplitDeck clear so cards never overlap.
             if (NormalDeck != null)
             {
-                int count0 = activeHands >= 1 ? BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS] : 0;
-                NormalDeck.SyncVisualForSlot(0, BlackjackController.SeatHandCards, PlayerNum * 44, count0, curHand == 0);
-            }
-
-            if (SplitDeck != null)
-            {
-                for (int h = 1; h < BlackjackRulesEngine.MAX_HANDS; h++)
+                for (int h = 0; h < BlackjackRulesEngine.MAX_HANDS; h++)
                 {
                     int countH = h < activeHands ? BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + h] : 0;
-                    SplitDeck.SyncVisualForSlot(h - 1, BlackjackController.SeatHandCards, PlayerNum * 44 + h * 11, countH, curHand == h);
+                    NormalDeck.SyncVisualForHand(h, activeHands, BlackjackController.SeatHandCards, PlayerNum * 44 + h * 11, countH, curHand == h && myTurn);
+                }
+
+                if (activeHands > 1)
+                {
+                    string summary = "";
+                    int primaryTotal = 0;
+                    bool anyBust = false;
+                    for (int h = 0; h < activeHands; h++)
+                    {
+                        int slotH = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+                        int countH = BlackjackController.SeatHandCardCounts[slotH];
+                        int[] cardsH = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+                        int totH = BlackjackRulesEngine.EvaluateHandTotal(cardsH, 0, countH);
+                        bool softH = BlackjackRulesEngine.IsSoftHand(cardsH, 0, countH);
+                        if (h == 0) primaryTotal = totH;
+                        if (totH > 21) anyBust = true;
+                        if (h > 0) summary += " | ";
+                        string valText = countH <= 0 ? "0" : ((softH && totH < 21) ? (totH - 10).ToString() + "/" + totH.ToString() : totH.ToString());
+                        summary += (h == curHand && myTurn) ? ("[" + valText + "]") : valText;
+                    }
+                    NormalDeck.SetMultiHandValueDisplay(summary, primaryTotal, anyBust);
                 }
             }
 
-            // Update split & bust UI flags (keep legacy Animator SPLIT hidden; PlayerActionUI drives SPLIT_ACTION directly)
+            if (SplitDeck != null && (SplitDeck.NextDeckPosition > 0 || SplitDeck.localDeckValue > 0))
+            {
+                SplitDeck.Reset();
+            }
+
+            // Update split & bust UI flags (keep legacy Animator SPLIT/HIT SPLIT disabled; play all hands through the unified action bar)
             CanSplit = CanSplitCurrentHand();
             if (PlayerUI != null)
             {
                 PlayerUI.CanSplit(false);
-                if (hasSplit)
-                {
-                    PlayerUI.SplitDeck();
-                }
 
                 // Trigger start animation when initial 2 cards arrive
                 if (activeHands >= 1 && BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS] >= 2)
@@ -256,15 +274,6 @@ namespace CentauriCore.Blackjack
                     if (BlackjackRulesEngine.IsBust(h0Cards, 0, h0Count))
                     {
                         PlayerUI.NormalBust();
-                    }
-                }
-                if (activeHands >= 2)
-                {
-                    int[] h1Cards = BlackjackController.GetSeatCardsCopy(PlayerNum, 1);
-                    int h1Count = BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + 1];
-                    if (BlackjackRulesEngine.IsBust(h1Cards, 0, h1Count))
-                    {
-                        PlayerUI.SplitBust();
                     }
                 }
             }
@@ -615,6 +624,13 @@ namespace CentauriCore.Blackjack
         {
             if (!isOwner || BlackjackController == null) return;
 
+            if (action != Controller.ACTION_CUT_DECK)
+            {
+                float now = Time.unscaledTime;
+                if (now - _lastActionTime < ACTION_DEBOUNCE_SECONDS) return;
+                _lastActionTime = now;
+            }
+
             if (action != Controller.ACTION_CUT_DECK && ActionUI != null)
             {
                 int[] rules = BlackjackController.GetActiveRules();
@@ -654,7 +670,7 @@ namespace CentauriCore.Blackjack
                         CanSurrenderCurrentHand());
                 }
 
-                ActionUI.TriggerStrategyFeedback(action, bestAction, handIdx > 0, phase == Controller.PHASE_EARLY_SURRENDER);
+                ActionUI.TriggerStrategyFeedback(action, bestAction, false, phase == Controller.PHASE_EARLY_SURRENDER);
             }
 
             PendingAction = action;
@@ -775,7 +791,8 @@ namespace CentauriCore.Blackjack
 
         public void Stand()
         {
-            if (!isOwner) return;
+            if (!isOwner || !myTurn || HasFinishedTurn || BlackjackController == null) return;
+            if (BlackjackController.RoundPhase != Controller.PHASE_PLAYER_TURNS) return;
             SendPlayerAction(Controller.ACTION_STAND);
         }
 
@@ -836,6 +853,7 @@ namespace CentauriCore.Blackjack
             Debug.Log($"Resetting Player {PlayerNum}");
             bool localOwns = isOwner || (ImInThis && Networking.IsOwner(gameObject));
             _turnVisualGen++;
+            _lastActionTime = -10f;
             HasSplit = false;
             CanSplit = false;
             _settledThisRound = false;

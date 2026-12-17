@@ -788,6 +788,38 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual("5", BlackjackRuleConfig.FormatHalfChips(baseBetHalfChips));
         }
 
+        [Test]
+        public void SplitHandProgression_PlaysEachHandSequentiallyBeforeDealerTurn()
+        {
+            const int FINISHED = 16 | 8; // HAND_FLAG_STOOD | HAND_FLAG_SURRENDERED
+            int[] flags = new int[4];
+
+            // After 1st split -> 2 hands active; starts on Hand 0
+            Assert.AreEqual(0, BlackjackRulesEngine.FindNextUnfinishedHand(2, flags, 0, FINISHED));
+
+            // Stand on Hand 0 -> moves to Hand 1 (must NOT jump to dealer turn)
+            flags[0] |= 16;
+            Assert.AreEqual(1, BlackjackRulesEngine.FindNextUnfinishedHand(2, flags, 0, FINISHED));
+
+            // Re-split Hand 1 -> 3 hands active; stays on Hand 1
+            Assert.AreEqual(1, BlackjackRulesEngine.FindNextUnfinishedHand(3, flags, 0, FINISHED));
+
+            // Stand on Hand 1 -> moves to Hand 2
+            flags[1] |= 16;
+            Assert.AreEqual(2, BlackjackRulesEngine.FindNextUnfinishedHand(3, flags, 0, FINISHED));
+
+            // Re-split Hand 2 -> 4 hands active; stays on Hand 2
+            Assert.AreEqual(2, BlackjackRulesEngine.FindNextUnfinishedHand(4, flags, 0, FINISHED));
+
+            // Stand on Hand 2 -> moves to Hand 3
+            flags[2] |= 16;
+            Assert.AreEqual(3, BlackjackRulesEngine.FindNextUnfinishedHand(4, flags, 0, FINISHED));
+
+            // Stand on final Hand 3 -> all hands finished (-1 triggers dealer turn)
+            flags[3] |= 16;
+            Assert.AreEqual(-1, BlackjackRulesEngine.FindNextUnfinishedHand(4, flags, 0, FINISHED));
+        }
+
         #endregion
     }
 }

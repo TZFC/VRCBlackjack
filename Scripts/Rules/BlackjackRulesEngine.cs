@@ -518,5 +518,25 @@ namespace CentauriCore.Blackjack
             if (insuranceBetHalfChips <= 0) return 0;
             return dealerHasNaturalBlackjack ? insuranceBetHalfChips * 2 : -insuranceBetHalfChips;
         }
+
+        /// <summary>
+        /// Returns the first active hand index (0..activeHands-1) not yet marked with finishedMask,
+        /// or -1 when all split hands for the seat are finished.
+        /// </summary>
+        public static int FindNextUnfinishedHand(int activeHands, int[] handFlags, int flagsOffset, int finishedMask)
+        {
+            if (handFlags == null || activeHands <= 0) return -1;
+            int max = activeHands < MAX_HANDS ? activeHands : MAX_HANDS;
+            for (int h = 0; h < max; h++)
+            {
+                int slot = flagsOffset + h;
+                if (slot < 0 || slot >= handFlags.Length) break;
+                if ((handFlags[slot] & finishedMask) == 0)
+                {
+                    return h;
+                }
+            }
+            return -1;
+        }
     }
 }

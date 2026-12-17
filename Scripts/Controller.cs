@@ -915,15 +915,13 @@ namespace CentauriCore.Blackjack
                 SeatHandBetsHalfChips[newSlot] = handBet;
                 SeatHandFlags[newSlot] = HAND_FLAG_FROM_SPLIT | (splittingAces ? HAND_FLAG_SPLIT_ACE : 0);
 
-                // Deal 2nd card to both split hands
+                // Deal 2nd card to the active split hand h; the new split hand waits at 1 card until play reaches it.
                 AddCardToSeatHand(seat, h, Deck.DrawNextCard());
-                AddCardToSeatHand(seat, newH, Deck.DrawNextCard());
 
                 if (AudioController != null) AudioController.PlaySplitDeck();
 
-                // Check auto-stand on split hands (e.g. split Aces when HASA/DASA/RSA disabled, or natural 21)
+                // Check auto-stand on the active split hand (e.g. split Aces when HASA/DASA/RSA disabled, or natural 21)
                 EvaluateSplitHandAutoStand(seat, h, rules);
-                EvaluateSplitHandAutoStand(seat, newH, rules);
 
                 AdvanceSeatHandOrFinish(seat, rules);
                 RequestSerialization();
@@ -972,21 +970,39 @@ namespace CentauriCore.Blackjack
         private void AdvanceSeatHandOrFinish(int seat, int[] rules)
         {
             int activeHands = SeatActiveHandCount[seat];
-            for (int h = 0; h < activeHands; h++)
+            int flagsOffset = seat * BlackjackRulesEngine.MAX_HANDS;
+            int finishedMask = HAND_FLAG_STOOD | HAND_FLAG_SURRENDERED;
+
+            while (true)
             {
-                int slot = seat * BlackjackRulesEngine.MAX_HANDS + h;
-                if ((SeatHandFlags[slot] & (HAND_FLAG_STOOD | HAND_FLAG_SURRENDERED)) == 0)
+                int nextH = BlackjackRulesEngine.FindNextUnfinishedHand(activeHands, SeatHandFlags, flagsOffset, finishedMask);
+                if (nextH < 0)
                 {
-                    int[] cards = GetSeatCardsCopy(seat, h);
-                    int count = SeatHandCardCounts[slot];
-                    if (BlackjackRulesEngine.EvaluateHandTotal(cards, 0, count) < 21 &&
-                        !BlackjackRulesEngine.IsFiveCardCharlie(cards, 0, count, rules))
-                    {
-                        SeatCurrentHandIndex[seat] = h;
-                        return;
-                    }
-                    SeatHandFlags[slot] |= HAND_FLAG_STOOD;
+                    break;
                 }
+
+                int slot = flagsOffset + nextH;
+                if (SeatHandCardCounts[slot] == 1)
+                {
+                    AddCardToSeatHand(seat, nextH, Deck.DrawNextCard());
+                    if (AudioController != null) AudioController.PlayDrawCard();
+                    EvaluateSplitHandAutoStand(seat, nextH, rules);
+                    if ((SeatHandFlags[slot] & finishedMask) != 0)
+                    {
+                        continue;
+                    }
+                }
+
+                int[] cards = GetSeatCardsCopy(seat, nextH);
+                int count = SeatHandCardCounts[slot];
+                if (BlackjackRulesEngine.EvaluateHandTotal(cards, 0, count) < 21 &&
+                    !BlackjackRulesEngine.IsFiveCardCharlie(cards, 0, count, rules))
+                {
+                    SeatCurrentHandIndex[seat] = nextH;
+                    return;
+                }
+
+                SeatHandFlags[slot] |= HAND_FLAG_STOOD;
             }
 
             ForceFinishSeatTurn(seat);
