@@ -83,9 +83,9 @@ namespace CentauriCore.Blackjack
 
             JoinGame.Active = !isOwner && !gameActive;
             Stand.Active = isOwner && gameActive && Player.myTurn;
-            Split.Active = isOwner && gameActive && Player.myTurn && Player.CanSplit;
-            HitSplit.Active = isOwner && gameActive && Player.myTurn && Player.HasSplit;
-            HitNormal.Active = isOwner && gameActive && Player.myTurn;
+            Split.Active = isOwner && gameActive && Player.myTurn && Player.CanSplitCurrentHand();
+            HitSplit.Active = isOwner && gameActive && Player.myTurn && Player.HasSplit && Player.CanHitCurrentHand();
+            HitNormal.Active = isOwner && gameActive && Player.myTurn && Player.CanHitCurrentHand();
             LeaveGame.Active = isOwner;
             Add10.Active = isOwner && !gameActive && usingChips;
             Add5.Active = isOwner && !gameActive && usingChips;

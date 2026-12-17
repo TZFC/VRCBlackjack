@@ -140,7 +140,7 @@ namespace CentauriCore.Blackjack
             ManualOwnerUI.SetActive(isOwner && BlackjackController.ManualPlay && !gameState);
             OwnerSlider.SetActive(isOwner && BlackjackController.ManualPlay && gameState);
             
-            DeckSubtractArrow.SetActive(BlackjackController.Deck.NumberOfDecks > 2);
+            DeckSubtractArrow.SetActive(BlackjackController.Deck.NumberOfDecks > 1);
             DeckSubtractArrowManual.SetActive(DeckSubtractArrow.activeSelf);
             
             NotOwnerUI.SetActive(!isOwner && !gameState);
@@ -153,7 +153,14 @@ namespace CentauriCore.Blackjack
             
             var dealerVal = DealerController.GetDeckValue();
             DealerValuesCanvas.SetActive(!BlackjackController.localGameActive && dealerVal > 0);
-            DealerValues.text = dealerVal.ToString();
+            if (DealerController.IsSoft() && dealerVal > 0 && dealerVal < 21)
+            {
+                DealerValues.text = (dealerVal - 10).ToString() + "/" + dealerVal.ToString();
+            }
+            else
+            {
+                DealerValues.text = dealerVal.ToString();
+            }
             
 
             if (BlackjackController.ManualPlay)

@@ -14,12 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
  */
 
-using System;
 using TMPro;
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using VRC.Udon;
 using VRC.Udon.Common.Interfaces;
 
 namespace CentauriCore.Blackjack
@@ -29,14 +27,17 @@ namespace CentauriCore.Blackjack
     {
         [FieldChangeCallback(nameof(isRunningProperty))] public bool Running;
         public Controller BlackjackController;
-        
-        [Header("Player Controller")] 
+
+        [Header("Player Controller")]
         [Space(20)]
         public int PlayerNum = 0;
         [UdonSynced] public bool IsActive = false;
         [UdonSynced] public bool HasFinishedTurn;
         [UdonSynced] public int currentOwnerID;
-        [Space] 
+        [UdonSynced] public int SyncedBetHalfChips = 0;
+        [UdonSynced] public int PendingAction = 0;
+        [UdonSynced] public int PendingActionSeq = 0;
+        [Space]
         public bool CanSplit;
         public bool HasSplit;
         public PlayerDeck NormalDeck;
@@ -45,13 +46,14 @@ namespace CentauriCore.Blackjack
         public int SecondCardValue;
         [Space]
         public DeckManager Deck;
-        [Space] 
+        [Space]
         public bool isOwner;
         [HideInInspector] public bool ImInThis;
         public PlayerUIController PlayerUI;
-        [Space] 
+        public PlayerActionUI ActionUI;
+        [Space]
         public TextMeshProUGUI PlayerName;
-        [Space(20)] [Header("Chip Stuff")] 
+        [Space(20)] [Header("Chip Stuff")]
         public GameObject BetPanel;
         public Animator ChipAnimator;
         public TextMeshProUGUI CurrentBet;
@@ -61,74 +63,382 @@ namespace CentauriCore.Blackjack
         private float TimeLeft = 30f;
 
         private VRCPlayerApi _localPlayer;
-        private bool JustHitNormal = false;
-        private bool JustHitSplit = false;
-        private bool isSplitting = false;
         private bool justReleasedControl;
         private ChipController ChipController;
         private bool CanBet = true;
         [HideInInspector] public bool myTurn = false;
-
+        private bool _settledThisRound = false;
 
         public bool isRunningProperty
         {
             get => Running;
-
             set
             {
                 Running = value;
-
-                PlayerUI.Running = value;
-                
+                if (PlayerUI != null) PlayerUI.Running = value;
+                if (ActionUI != null) ActionUI.Running = value;
             }
         }
-        
+
         private void Start()
         {
             _localPlayer = Networking.LocalPlayer;
-            SplitDeck.isSplitDeck = true;
-            NormalDeck.isSplitDeck = false;
+            if (SplitDeck != null) SplitDeck.isSplitDeck = true;
+            if (NormalDeck != null) NormalDeck.isSplitDeck = false;
             HasFinishedTurn = true;
-            ChipController = BlackjackController.ChipController;
+            if (BlackjackController != null)
+            {
+                ChipController = BlackjackController.ChipController;
+            }
+            if (ActionUI == null)
+            {
+                ActionUI = GetComponentInChildren<PlayerActionUI>(true);
+            }
         }
 
         private void Update()
         {
             isOwner = Networking.IsOwner(gameObject) && ImInThis;
 
-            if (Running)
+            if (!Running) return;
+
+            if (PlayerName != null)
             {
-                PlayerName.text = Networking.GetOwner(gameObject).displayName;
-            
-                CurrentBet.text = TotalBet.ToString();
-                TotalChips.text = ChipController.CurrentChipCount.ToString();
-                BetPanel.SetActive(isOwner && BlackjackController.UsingChips);
-                ChipAnimator.SetBool("Active", !BlackjackController.localGameActive);
+                VRCPlayerApi seatOwner = Networking.GetOwner(gameObject);
+                PlayerName.text = seatOwner != null ? seatOwner.displayName : "";
+            }
 
-                if (isOwner)
+            if (ChipController == null && BlackjackController != null)
+            {
+                ChipController = BlackjackController.ChipController;
+            }
+
+            if (CurrentBet != null)
+            {
+                if (BlackjackController != null && BlackjackController.localGameActive)
                 {
-                    TotalBet = ChipController.CurrentBet[BlackjackController.TableIndex];
+                    CurrentBet.text = BlackjackRuleConfig.FormatHalfChips(GetTotalActiveWagerHalfChips());
+                }
+                else
+                {
+                    CurrentBet.text = ChipController != null
+                        ? BlackjackRuleConfig.FormatHalfChips(ChipController.GetBetHalfUnits(BlackjackController.TableIndex))
+                        : "0";
+                }
+            }
 
-                    if (BlackjackController.localGameActive && !HasFinishedTurn && myTurn)
+            if (TotalChips != null && ChipController != null)
+            {
+                TotalChips.text = ChipController.GetFormattedChipCount();
+            }
+
+            if (BetPanel != null && BlackjackController != null)
+            {
+                BetPanel.SetActive(isOwner && BlackjackController.UsingChips);
+            }
+
+            if (ChipAnimator != null && BlackjackController != null)
+            {
+                ChipAnimator.SetBool("Active", !BlackjackController.localGameActive);
+            }
+
+            if (isOwner && BlackjackController != null)
+            {
+                if (ChipController != null)
+                {
+                    TotalBet = ChipController.GetBetHalfUnits(BlackjackController.TableIndex) / 2;
+                }
+
+                if (BlackjackController.localGameActive &&
+                    BlackjackController.RoundPhase == Controller.PHASE_PLAYER_TURNS &&
+                    !HasFinishedTurn &&
+                    myTurn)
+                {
+                    TimeLeft -= Time.deltaTime;
+                    if (Timer != null) Timer.text = Mathf.RoundToInt(TimeLeft).ToString();
+
+                    if (TimeLeft < 0f)
                     {
-                        TimeLeft -= Time.deltaTime;
-
-                        Timer.text = Mathf.RoundToInt(TimeLeft).ToString();
-
-                        if (TimeLeft < 0f)
-                        {
-                            TimeLeft = 30f;
-                            HasFinishedTurn = true;
-                            EndTurn();
-                        }
+                        TimeLeft = 30f;
+                        Stand();
                     }
-                    else
-                    {
-                        TimeLeft = 30;
-                    }
+                }
+                else
+                {
+                    TimeLeft = 30f;
                 }
             }
         }
+
+        public int GetEffectiveBetHalfChips()
+        {
+            return SyncedBetHalfChips < 0 ? 0 : SyncedBetHalfChips;
+        }
+
+        public int GetTotalActiveWagerHalfChips()
+        {
+            if (BlackjackController == null) return GetEffectiveBetHalfChips();
+            int activeHands = GetActiveHandCount();
+            if (activeHands <= 0) return GetEffectiveBetHalfChips();
+
+            int total = BlackjackController.SeatInsuranceBetHalfChips[PlayerNum];
+            for (int h = 0; h < activeHands; h++)
+            {
+                total += BlackjackController.SeatHandBetsHalfChips[PlayerNum * BlackjackRulesEngine.MAX_HANDS + h];
+            }
+            return total;
+        }
+
+        public int GetAvailableHalfChipsForAction()
+        {
+            if (ChipController == null || BlackjackController == null) return 0;
+            int baseBet = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            int totalWagered = GetTotalActiveWagerHalfChips();
+            int extraCommitted = totalWagered > baseBet ? (totalWagered - baseBet) : 0;
+            int avail = ChipController.GetAvailableHalfChips() - extraCommitted;
+            return avail < 0 ? 0 : avail;
+        }
+
+        public int GetActiveHandCount()
+        {
+            if (BlackjackController == null || BlackjackController.SeatActiveHandCount == null) return 0;
+            return BlackjackController.SeatActiveHandCount[PlayerNum];
+        }
+
+        public int GetCurrentHandIndex()
+        {
+            if (BlackjackController == null || BlackjackController.SeatCurrentHandIndex == null) return 0;
+            return BlackjackController.SeatCurrentHandIndex[PlayerNum];
+        }
+
+        public bool IsSeatActiveInRound()
+        {
+            if (BlackjackController == null || BlackjackController.SeatFlags == null) return false;
+            return (BlackjackController.SeatFlags[PlayerNum] & Controller.SEAT_FLAG_ACTIVE_IN_ROUND) != 0;
+        }
+
+        public void SyncFromController()
+        {
+            if (BlackjackController == null) return;
+            BlackjackController.EnsureArraysInitialized();
+
+            int activeHands = GetActiveHandCount();
+            int curHand = GetCurrentHandIndex();
+            bool hasSplit = activeHands > 1;
+            HasSplit = hasSplit;
+
+            // Sync visual cards on NormalDeck (hand 0) & SplitDeck (hands 1..3)
+            if (NormalDeck != null)
+            {
+                int count0 = activeHands >= 1 ? BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS] : 0;
+                NormalDeck.SyncVisualForSlot(0, BlackjackController.SeatHandCards, PlayerNum * 44, count0, curHand == 0);
+            }
+
+            if (SplitDeck != null)
+            {
+                for (int h = 1; h < BlackjackRulesEngine.MAX_HANDS; h++)
+                {
+                    int countH = h < activeHands ? BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + h] : 0;
+                    SplitDeck.SyncVisualForSlot(h - 1, BlackjackController.SeatHandCards, PlayerNum * 44 + h * 11, countH, curHand == h);
+                }
+            }
+
+            // Update split & bust UI flags
+            CanSplit = CanSplitCurrentHand();
+            if (PlayerUI != null)
+            {
+                PlayerUI.CanSplit(CanSplit);
+                if (hasSplit)
+                {
+                    PlayerUI.SplitDeck();
+                }
+
+                // Trigger start animation when initial 2 cards arrive
+                if (activeHands >= 1 && BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS] >= 2)
+                {
+                    PlayerUI.StartGame();
+                }
+
+                if (activeHands >= 1)
+                {
+                    int[] h0Cards = BlackjackController.GetSeatCardsCopy(PlayerNum, 0);
+                    int h0Count = BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
+                    if (BlackjackRulesEngine.IsBust(h0Cards, 0, h0Count))
+                    {
+                        PlayerUI.NormalBust();
+                    }
+                }
+                if (activeHands >= 2)
+                {
+                    int[] h1Cards = BlackjackController.GetSeatCardsCopy(PlayerNum, 1);
+                    int h1Count = BlackjackController.SeatHandCardCounts[PlayerNum * BlackjackRulesEngine.MAX_HANDS + 1];
+                    if (BlackjackRulesEngine.IsBust(h1Cards, 0, h1Count))
+                    {
+                        PlayerUI.SplitBust();
+                    }
+                }
+            }
+
+            if ((BlackjackController.SeatFlags[PlayerNum] & Controller.SEAT_FLAG_TURN_FINISHED) != 0)
+            {
+                if (!HasFinishedTurn && isOwner)
+                {
+                    HasFinishedTurn = true;
+                    RequestSerialization();
+                }
+                myTurn = false;
+                if (PlayerUI != null)
+                {
+                    PlayerUI.Active(false);
+                    PlayerUI.MyTurn(false);
+                    PlayerUI.Stand();
+                }
+            }
+
+            if (ActionUI != null)
+            {
+                ActionUI.RefreshView();
+            }
+        }
+
+        #region Action Legality Queries (used by InteractableController & PlayerActionUI)
+
+        public bool CanHitCurrentHand()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            if (BlackjackController.RoundPhase != Controller.PHASE_PLAYER_TURNS || !myTurn || HasFinishedTurn) return false;
+            int activeHands = GetActiveHandCount();
+            int h = GetCurrentHandIndex();
+            if (h < 0 || h >= activeHands) return false;
+
+            int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+            int flags = BlackjackController.SeatHandFlags[slot];
+            int[] cards = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+            int count = BlackjackController.SeatHandCardCounts[slot];
+
+            return BlackjackRulesEngine.CanHit(
+                cards, 0, count,
+                (flags & Controller.HAND_FLAG_SPLIT_ACE) != 0,
+                (flags & Controller.HAND_FLAG_DOUBLED) != 0,
+                (flags & Controller.HAND_FLAG_SURRENDERED) != 0,
+                (flags & Controller.HAND_FLAG_STOOD) != 0,
+                BlackjackController.GetActiveRules());
+        }
+
+        public bool CanDoubleCurrentHand()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            if (BlackjackController.RoundPhase != Controller.PHASE_PLAYER_TURNS || !myTurn || HasFinishedTurn) return false;
+            int activeHands = GetActiveHandCount();
+            int h = GetCurrentHandIndex();
+            if (h < 0 || h >= activeHands) return false;
+
+            int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+            int flags = BlackjackController.SeatHandFlags[slot];
+            int[] cards = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+            int count = BlackjackController.SeatHandCardCounts[slot];
+            int handBet = BlackjackController.SeatHandBetsHalfChips[slot];
+
+            return BlackjackRulesEngine.CanDouble(
+                cards, 0, count,
+                (flags & Controller.HAND_FLAG_FROM_SPLIT) != 0,
+                (flags & Controller.HAND_FLAG_SPLIT_ACE) != 0,
+                (flags & Controller.HAND_FLAG_DOUBLED) != 0,
+                (flags & Controller.HAND_FLAG_SURRENDERED) != 0,
+                (flags & Controller.HAND_FLAG_STOOD) != 0,
+                handBet,
+                GetAvailableHalfChipsForAction(),
+                BlackjackController.UsingChips,
+                BlackjackController.GetActiveRules());
+        }
+
+        public bool CanSplitCurrentHand()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            if (BlackjackController.RoundPhase != Controller.PHASE_PLAYER_TURNS || !myTurn || HasFinishedTurn) return false;
+            int activeHands = GetActiveHandCount();
+            int h = GetCurrentHandIndex();
+            if (h < 0 || h >= activeHands) return false;
+
+            int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+            int flags = BlackjackController.SeatHandFlags[slot];
+            int[] cards = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+            int count = BlackjackController.SeatHandCardCounts[slot];
+            int handBet = BlackjackController.SeatHandBetsHalfChips[slot];
+
+            return BlackjackRulesEngine.CanSplit(
+                cards, 0, count,
+                (flags & Controller.HAND_FLAG_SPLIT_ACE) != 0,
+                activeHands,
+                (flags & Controller.HAND_FLAG_DOUBLED) != 0,
+                (flags & Controller.HAND_FLAG_SURRENDERED) != 0,
+                (flags & Controller.HAND_FLAG_STOOD) != 0,
+                handBet,
+                GetAvailableHalfChipsForAction(),
+                BlackjackController.UsingChips,
+                BlackjackController.GetActiveRules());
+        }
+
+        public bool CanSurrenderCurrentHand()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            int phase = BlackjackController.RoundPhase;
+            bool isBeforePeek = phase == Controller.PHASE_EARLY_SURRENDER;
+            if (!isBeforePeek && (phase != Controller.PHASE_PLAYER_TURNS || !myTurn || HasFinishedTurn)) return false;
+            if (isBeforePeek && (BlackjackController.SeatFlags[PlayerNum] & Controller.SEAT_FLAG_EARLY_SURR_DECIDED) != 0) return false;
+
+            int activeHands = GetActiveHandCount();
+            int h = GetCurrentHandIndex();
+            if (h < 0 || h >= activeHands) return false;
+
+            int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+            int flags = BlackjackController.SeatHandFlags[slot];
+            int[] cards = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+            int count = BlackjackController.SeatHandCardCounts[slot];
+            int dealerUpcard = BlackjackController.Dealer != null ? BlackjackController.Dealer.GetUpcardIndex() : -1;
+
+            return BlackjackRulesEngine.CanSurrender(
+                cards, 0, count,
+                (flags & Controller.HAND_FLAG_FROM_SPLIT) != 0,
+                (flags & Controller.HAND_FLAG_DOUBLED) != 0,
+                (flags & Controller.HAND_FLAG_SURRENDERED) != 0,
+                (flags & Controller.HAND_FLAG_STOOD) != 0,
+                dealerUpcard,
+                isBeforePeek,
+                BlackjackController.GetActiveRules());
+        }
+
+        public bool CanDecideInsurance()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            if (BlackjackController.RoundPhase != Controller.PHASE_INSURANCE) return false;
+            return (BlackjackController.SeatFlags[PlayerNum] & Controller.SEAT_FLAG_INSURANCE_DECIDED) == 0;
+        }
+
+        public bool CanBuyInsurance()
+        {
+            if (!CanDecideInsurance()) return false;
+            int dealerUpcard = BlackjackController.Dealer != null ? BlackjackController.Dealer.GetUpcardIndex() : -1;
+            int baseBet = BlackjackController.SeatHandBetsHalfChips[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
+            return BlackjackRulesEngine.CanTakeInsurance(
+                dealerUpcard,
+                false,
+                baseBet,
+                GetAvailableHalfChipsForAction(),
+                BlackjackController.UsingChips,
+                BlackjackController.GetActiveRules());
+        }
+
+        public bool CanDeclineEarlySurrender()
+        {
+            if (!isOwner || BlackjackController == null || !BlackjackController.localGameActive) return false;
+            if (BlackjackController.RoundPhase != Controller.PHASE_EARLY_SURRENDER) return false;
+            return (BlackjackController.SeatFlags[PlayerNum] & Controller.SEAT_FLAG_EARLY_SURR_DECIDED) == 0;
+        }
+
+        #endregion
+
+        #region Control & Turn Lifecycle
 
         public void LockPlayer()
         {
@@ -138,67 +448,43 @@ namespace CentauriCore.Blackjack
             }
         }
 
-        public void GlobalStartFirstCard()
-        {
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(StartMatch));
-        }
-        
-        public void GlobalStartSecondCard()
-        {
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(StartMatchSecondCard));
-        }
-
-        public void StartMatch()
-        {
-            if (Networking.IsOwner(gameObject))
-            {
-                NormalDeck.SummonCard();
-                CanBet = false;
-            }
-        }
-        
-        public void StartMatchSecondCard()
-        {
-            Debug.Log("Starting match with player " + PlayerNum);
-
-            if (Networking.IsOwner(gameObject))
-            {
-                NormalDeck.SummonCard();
-                
-                PlayerUI.StartGame();
-            }
-        }
-
         public void _TakeControl()
         {
             if (BlackjackController.localGameActive || justReleasedControl) return;
-            
+            if (_localPlayer == null) _localPlayer = Networking.LocalPlayer;
+
             Networking.SetOwner(_localPlayer, gameObject);
-            Networking.SetOwner(_localPlayer, NormalDeck.gameObject);
-            Networking.SetOwner(_localPlayer, SplitDeck.gameObject);
-            Networking.SetOwner(_localPlayer, PlayerUI.gameObject);
+            if (NormalDeck != null) Networking.SetOwner(_localPlayer, NormalDeck.gameObject);
+            if (SplitDeck != null) Networking.SetOwner(_localPlayer, SplitDeck.gameObject);
+            if (PlayerUI != null) Networking.SetOwner(_localPlayer, PlayerUI.gameObject);
 
             ImInThis = true;
             IsActive = true;
             currentOwnerID = _localPlayer.playerId;
+            if (ChipController != null && BlackjackController != null)
+            {
+                SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            }
             RequestSerialization();
-            
-            BlackjackController.AudioController.PlayTakeControl();
-            
-            Debug.Log($"Taking control of {gameObject.name}");
+
+            if (BlackjackController.AudioController != null)
+            {
+                BlackjackController.AudioController.PlayTakeControl();
+            }
         }
 
         public void ReleaseControl()
         {
             if (justReleasedControl) return;
             justReleasedControl = true;
-            
+
             ImInThis = false;
-            
-            BlackjackController.AudioController.PlayReleaseControl();
-            
-            Debug.Log($"Releasing control of {gameObject.name}");
-            
+
+            if (BlackjackController != null && BlackjackController.AudioController != null)
+            {
+                BlackjackController.AudioController.PlayReleaseControl();
+            }
+
             SendCustomNetworkEvent(NetworkEventTarget.All, nameof(GlobalReleaseControl));
             SendCustomEventDelayedSeconds(nameof(ResetJustReleasedControl), 2f);
         }
@@ -210,46 +496,57 @@ namespace CentauriCore.Blackjack
 
         public void GlobalReleaseControl()
         {
-            if (IsActive && !HasFinishedTurn)
+            if (IsActive && !HasFinishedTurn && isOwner)
             {
                 Stand();
             }
 
-            //IsActive = false;
             ImInThis = false;
             isOwner = false;
             myTurn = false;
 
-            if (Networking.IsOwner(BlackjackController.gameObject))
+            if (BlackjackController != null && Networking.IsOwner(BlackjackController.gameObject))
             {
+                if (_localPlayer == null) _localPlayer = Networking.LocalPlayer;
                 Networking.SetOwner(_localPlayer, gameObject);
-                Networking.SetOwner(_localPlayer, NormalDeck.gameObject);
-                Networking.SetOwner(_localPlayer, SplitDeck.gameObject);
-                Networking.SetOwner(_localPlayer, PlayerUI.gameObject);
+                if (NormalDeck != null) Networking.SetOwner(_localPlayer, NormalDeck.gameObject);
+                if (SplitDeck != null) Networking.SetOwner(_localPlayer, SplitDeck.gameObject);
+                if (PlayerUI != null) Networking.SetOwner(_localPlayer, PlayerUI.gameObject);
 
                 IsActive = false;
                 HasFinishedTurn = true;
+                RequestSerialization();
             }
-            
-            RequestSerialization();
         }
 
         public void StartTurn()
         {
             if (isOwner)
             {
-                PlayerUI.PlayerUIAnimator.ResetTrigger("Reset");
-                PlayerUI.Active(true);
-                PlayerUI.MyTurn(true);
+                if (PlayerUI != null && PlayerUI.PlayerUIAnimator != null)
+                {
+                    PlayerUI.PlayerUIAnimator.ResetTrigger("Reset");
+                }
+                if (PlayerUI != null)
+                {
+                    PlayerUI.Active(true);
+                    PlayerUI.MyTurn(true);
+                }
                 myTurn = true;
+                CanBet = false;
             }
 
-            if (Networking.IsOwner(BlackjackController.gameObject))
+            if (BlackjackController != null && Networking.IsOwner(BlackjackController.gameObject) && PlayerUI != null)
             {
                 PlayerUI.ActivateDealerUI();
             }
 
-            BlackjackController.AudioController.PlayStartActivePlay();
+            if (BlackjackController != null && BlackjackController.AudioController != null)
+            {
+                BlackjackController.AudioController.PlayStartActivePlay();
+            }
+
+            if (ActionUI != null) ActionUI.RefreshView();
         }
 
         public void EndTurn()
@@ -260,27 +557,50 @@ namespace CentauriCore.Blackjack
                 RequestSerialization();
             }
 
-            PlayerUI.Active(false);
-            PlayerUI.MyTurn(false);
-            PlayerUI.Stand();
+            if (PlayerUI != null)
+            {
+                PlayerUI.Active(false);
+                PlayerUI.MyTurn(false);
+                PlayerUI.Stand();
+            }
             myTurn = false;
+            if (ActionUI != null) ActionUI.RefreshView();
+        }
+
+        #endregion
+
+        #region Player Actions (Hit, Stand, Double, Split, Surrender, Insurance)
+
+        private void SendPlayerAction(int action)
+        {
+            if (!isOwner || BlackjackController == null) return;
+            PendingAction = action;
+            PendingActionSeq++;
+            RequestSerialization();
+            BlackjackController.SubmitLocalOrOwnerAction(this, action);
         }
 
         public void _ManualNormalHitMe()
         {
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(HitMeNormal));
-            PlayerUI.SetWantToHitNormal(false);
+            if (CanHitCurrentHand())
+            {
+                SendCustomNetworkEvent(NetworkEventTarget.All, nameof(HitMeNormal));
+            }
+            if (PlayerUI != null) PlayerUI.SetWantToHitNormal(false);
         }
 
         public void _ManualSplitHitMe()
         {
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(HitMeSplit));
-            PlayerUI.SetWantToHitSplit(false);
+            if (CanHitCurrentHand())
+            {
+                SendCustomNetworkEvent(NetworkEventTarget.All, nameof(HitMeSplit));
+            }
+            if (PlayerUI != null) PlayerUI.SetWantToHitSplit(false);
         }
-        
+
         public void _AutoNormalHitMe()
         {
-            if (BlackjackController.ManualPlay)
+            if (BlackjackController != null && BlackjackController.ManualPlay)
             {
                 SendCustomNetworkEvent(NetworkEventTarget.All, nameof(MarkNormalHit));
             }
@@ -292,7 +612,7 @@ namespace CentauriCore.Blackjack
 
         public void _AutoSplitHitMe()
         {
-            if (BlackjackController.ManualPlay)
+            if (BlackjackController != null && BlackjackController.ManualPlay)
             {
                 SendCustomNetworkEvent(NetworkEventTarget.All, nameof(MarkSplitHit));
             }
@@ -304,275 +624,227 @@ namespace CentauriCore.Blackjack
 
         public void MarkNormalHit()
         {
-            PlayerUI.SetWantToHitNormal(true);
-            BlackjackController.AudioController.PlayDealerWantToHit();
+            if (PlayerUI != null) PlayerUI.SetWantToHitNormal(true);
+            if (BlackjackController != null && BlackjackController.AudioController != null)
+            {
+                BlackjackController.AudioController.PlayDealerWantToHit();
+            }
         }
 
         public void MarkSplitHit()
         {
-            PlayerUI.SetWantToHitSplit(true);
-            BlackjackController.AudioController.PlayDealerWantToHit();
+            if (PlayerUI != null) PlayerUI.SetWantToHitSplit(true);
+            if (BlackjackController != null && BlackjackController.AudioController != null)
+            {
+                BlackjackController.AudioController.PlayDealerWantToHit();
+            }
         }
 
         public void HitMeNormal()
         {
-            PlayerUI.SetWantToHitNormal(false);
-            
-            if (JustHitNormal || isSplitting || !isOwner) return;
-            JustHitNormal = true;
-            NormalDeck.SummonCard();
-            
-            BlackjackController.AudioController.PlayDrawCard();
-
-            SendCustomEventDelayedSeconds(nameof(ResetJustHitNormal), 1f);
+            if (PlayerUI != null) PlayerUI.SetWantToHitNormal(false);
+            if (!isOwner || !CanHitCurrentHand()) return;
+            SendPlayerAction(Controller.ACTION_HIT);
         }
-        
+
         public void HitMeSplit()
         {
-            PlayerUI.SetWantToHitSplit(false);
-            
-            if (JustHitSplit || !HasSplit || isSplitting || !isOwner) return;
-            JustHitSplit = true;
-            SplitDeck.SummonCard();
-            
-            BlackjackController.AudioController.PlayDrawCard();
-            
-            SendCustomEventDelayedSeconds(nameof(ResetJustHitSplit), 1f);
-        }
-
-        public void ResetJustHitNormal()
-        {
-            JustHitNormal = false;
-        }
-
-        public void ResetJustHitSplit()
-        {
-            JustHitSplit = false;
+            if (PlayerUI != null) PlayerUI.SetWantToHitSplit(false);
+            if (!isOwner || !CanHitCurrentHand()) return;
+            SendPlayerAction(Controller.ACTION_HIT);
         }
 
         public void Split()
         {
-            if (!CanSplit || HasSplit || HasFinishedTurn) return;
-            CanSplit = false;
-            HasSplit = true;
-
-            if (BlackjackController.UsingChips)
-            {
-                ChipController.AddToBet(BlackjackController.TableIndex, TotalBet);;
-            }
-            
-            BlackjackController.AudioController.PlaySplitDeck();
-
-            NormalDeck.TotalDeckValue -= SecondCardValue;
-            NormalDeck.localDeckValue -= SecondCardValue;
-            SplitDeck.TotalDeckValue += SecondCardValue;
-            SplitDeck.localDeckValue += SecondCardValue;
-
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(SyncedSplit));
-            
-            SplitDeck.SendCustomEventDelayedSeconds("SummonCard", 1f);
-            NormalDeck.SendCustomEventDelayedSeconds("SummonCard", 1f);
-
-            isSplitting = true;
-            SendCustomEventDelayedSeconds(nameof(ResetIsSplitting), 1f);
+            if (!isOwner || !CanSplitCurrentHand()) return;
+            SendPlayerAction(Controller.ACTION_SPLIT);
         }
 
-        public void SyncedSplit()
+        public void DoubleDown()
         {
-            NormalDeck.NextDeckPosition--;
-            SplitDeck.NextDeckPosition++;
-            SecondCard.transform.SetParent(SplitDeck.DeckPositions[0]);
-            SecondCard.transform.SetPositionAndRotation(SplitDeck.DeckPositions[0].position, SplitDeck.DeckPositions[0].rotation);
-            PlayerUI.SplitDeck();
+            if (!isOwner || !CanDoubleCurrentHand()) return;
+            SendPlayerAction(Controller.ACTION_DOUBLE);
         }
 
-        public void ResetIsSplitting()
+        public void Surrender()
         {
-            isSplitting = false;
+            if (!isOwner || !CanSurrenderCurrentHand()) return;
+            SendPlayerAction(Controller.ACTION_SURRENDER);
+        }
+
+        public void DeclineEarlySurrender()
+        {
+            if (!isOwner || !CanDeclineEarlySurrender()) return;
+            SendPlayerAction(Controller.ACTION_EARLY_SURRENDER_DECLINE);
+        }
+
+        public void TakeInsurance()
+        {
+            if (!isOwner || !CanBuyInsurance()) return;
+            SendPlayerAction(Controller.ACTION_INSURANCE_YES);
+        }
+
+        public void DeclineInsurance()
+        {
+            if (!isOwner || !CanDecideInsurance()) return;
+            SendPlayerAction(Controller.ACTION_INSURANCE_NO);
         }
 
         public void Stand()
         {
-            Debug.Log("Player " + PlayerNum + " has stood!");
-            
-            BlackjackController.AudioController.PlayStand();
-            
-            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(EndTurn));
+            if (!isOwner) return;
+            SendPlayerAction(Controller.ACTION_STAND);
         }
 
-        public void Bust()
-        {
-            Debug.Log("Player " + PlayerNum + " has bust!");
-            
-            BlackjackController.AudioController.PlayBust();
-            
-            EndTurn();
-        }
+        #endregion
 
-        public void CheckBust()
-        {
-            if (HasSplit)
-            {
-                if (NormalDeck.IsBust && SplitDeck.IsBust)
-                {
-                    SendCustomNetworkEvent(NetworkEventTarget.All, nameof(Bust));
-                }
-            }
-            else
-            {
-                if (NormalDeck.IsBust)
-                {
-                    SendCustomNetworkEvent(NetworkEventTarget.All, nameof(Bust));
-                }
-            }
-        }
+        #region Settlement & Reset
 
         public void ResetPlayer()
         {
             Debug.Log($"Resetting Player {PlayerNum}");
             HasSplit = false;
             CanSplit = false;
+            _settledThisRound = false;
+            CanBet = false;
 
-            PlayerUI.ResetAnimator();
-            
-            Deck.InitializeDeck();
-            
-            NormalDeck.Reset();
-            SplitDeck.Reset();
+            if (PlayerUI != null) PlayerUI.ResetAnimator();
+            if (NormalDeck != null) NormalDeck.Reset();
+            if (SplitDeck != null) SplitDeck.Reset();
 
             if (isOwner)
             {
                 HasFinishedTurn = false;
+                if (ChipController != null && BlackjackController != null)
+                {
+                    SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+                }
                 RequestSerialization();
             }
+            if (ActionUI != null) ActionUI.RefreshView();
         }
 
         public override void OnOwnershipTransferred(VRCPlayerApi player)
         {
-            if (IsActive && BlackjackController.localGameActive && !HasFinishedTurn)
+            if (IsActive && BlackjackController != null && BlackjackController.localGameActive && !HasFinishedTurn)
             {
                 GlobalReleaseControl();
             }
-            
         }
 
         public override void OnPlayerLeft(VRCPlayerApi player)
         {
-            if (player.playerId == currentOwnerID)
+            if (player != null && player.playerId == currentOwnerID)
             {
                 GlobalReleaseControl();
             }
         }
 
-
         public void SetWinState()
         {
             CanBet = true;
+            if (_settledThisRound) return;
+            if (!IsActive && !IsSeatActiveInRound()) return;
+            if (BlackjackController == null || BlackjackController.Dealer == null) return;
 
-            var dealerValue = BlackjackController.Dealer.GetDeckValue();
-            var normalValue = NormalDeck.localDeckValue;
+            _settledThisRound = true;
 
-            if (!IsActive) return;
+            int[] rules = BlackjackController.GetActiveRules();
+            int[] dealerCards = BlackjackController.Dealer.SyncedCardIndices;
+            int dealerCardCount = BlackjackController.Dealer.SyncedCardCount;
+            bool dealerHasBj = BlackjackController.Dealer.HasNaturalBlackjack();
 
-            if (normalValue > 21)
+            int activeHands = GetActiveHandCount();
+            if (activeHands <= 0) return;
+
+            int originalBet = BlackjackController.SeatHandBetsHalfChips[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
+            int totalNetHalfChips = 0;
+
+            for (int h = 0; h < activeHands; h++)
             {
-                PlayerUI.SetLose();
+                int slot = PlayerNum * BlackjackRulesEngine.MAX_HANDS + h;
+                int flags = BlackjackController.SeatHandFlags[slot];
+                int[] pCards = BlackjackController.GetSeatCardsCopy(PlayerNum, h);
+                int pCount = BlackjackController.SeatHandCardCounts[slot];
+                int handBet = BlackjackController.SeatHandBetsHalfChips[slot];
 
-                if (isOwner)
+                bool isFromSplit = (flags & Controller.HAND_FLAG_FROM_SPLIT) != 0;
+                bool isDoubled = (flags & Controller.HAND_FLAG_DOUBLED) != 0;
+                bool isSurrendered = (flags & Controller.HAND_FLAG_SURRENDERED) != 0;
+
+                int outcome = BlackjackRulesEngine.GetHandOutcome(
+                    pCards, 0, pCount, isFromSplit, isSurrendered, dealerCards, dealerCardCount, rules);
+
+                int handDelta = BlackjackRulesEngine.SettleHand(
+                    pCards, 0, pCount, isFromSplit, h > 0, isDoubled, isSurrendered,
+                    originalBet, handBet, dealerCards, dealerCardCount, rules);
+
+                totalNetHalfChips += handDelta;
+
+                // Visual outcome for Hand 0 and Hand 1
+                if (h == 0 && PlayerUI != null)
                 {
-                    BlackjackController.AudioController.PlayLoseMatch();
-
-                    if (BlackjackController.UsingChips)
+                    if (outcome == BlackjackRulesEngine.OUTCOME_WIN ||
+                        outcome == BlackjackRulesEngine.OUTCOME_BLACKJACK ||
+                        outcome == BlackjackRulesEngine.OUTCOME_SUITED_BLACKJACK ||
+                        outcome == BlackjackRulesEngine.OUTCOME_FIVE_CARD_CHARLIE)
                     {
-                        ChipController.RemoveChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
+                        PlayerUI.SetWin();
+                    }
+                    else if (outcome == BlackjackRulesEngine.OUTCOME_PUSH)
+                    {
+                        PlayerUI.SetDraw();
+                    }
+                    else
+                    {
+                        PlayerUI.SetLose();
+                    }
+                }
+                else if (h == 1 && PlayerUI != null)
+                {
+                    if (outcome == BlackjackRulesEngine.OUTCOME_WIN ||
+                        outcome == BlackjackRulesEngine.OUTCOME_BLACKJACK ||
+                        outcome == BlackjackRulesEngine.OUTCOME_SUITED_BLACKJACK ||
+                        outcome == BlackjackRulesEngine.OUTCOME_FIVE_CARD_CHARLIE)
+                    {
+                        PlayerUI.SplitWin();
+                    }
+                    else if (outcome == BlackjackRulesEngine.OUTCOME_PUSH)
+                    {
+                        PlayerUI.SplitDraw();
+                    }
+                    else
+                    {
+                        PlayerUI.SplitLose();
                     }
                 }
             }
-            else if (normalValue > dealerValue || dealerValue > 21)
-            {
-                PlayerUI.SetWin();
-                
-                if (isOwner)
-                {
-                    BlackjackController.AudioController.PlayWinMatch();
 
-                    if (BlackjackController.UsingChips)
-                    {
-                        ChipController.AddChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
-                    }
-                }
-            }
-            else if (normalValue == dealerValue)
+            // Insurance settlement
+            int insBet = BlackjackController.SeatInsuranceBetHalfChips[PlayerNum];
+            if (insBet > 0)
             {
-                PlayerUI.SetDraw();
-                
-                if (isOwner)
-                {
-                    BlackjackController.AudioController.PlayDrawMatch();
-                }
+                totalNetHalfChips += BlackjackRulesEngine.SettleInsurance(insBet, dealerHasBj);
             }
-            else
-            {
-                PlayerUI.SetLose();
-                
-                if (isOwner)
-                {
-                    BlackjackController.AudioController.PlayLoseMatch();
 
-                    if (BlackjackController.UsingChips)
-                    {
-                        ChipController.RemoveChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
-                    }
-                }
-            }
-            
-            if (HasSplit)
+            if (isOwner)
             {
-                var splitValue = SplitDeck.localDeckValue;
-                
-                if (splitValue > 21)
+                if (BlackjackController.AudioController != null)
                 {
-                    PlayerUI.SplitLose();
-                    
-                    if (isOwner)
-                    {
-                        if (BlackjackController.UsingChips)
-                        {
-                            ChipController.RemoveChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
-                        }
-                    }
+                    if (totalNetHalfChips > 0) BlackjackController.AudioController.PlayWinMatch();
+                    else if (totalNetHalfChips == 0) BlackjackController.AudioController.PlayDrawMatch();
+                    else BlackjackController.AudioController.PlayLoseMatch();
                 }
-                else if (splitValue > dealerValue || dealerValue > 21)
+
+                if (BlackjackController.UsingChips && ChipController != null)
                 {
-                    PlayerUI.SplitWin();
-                    
-                    if (isOwner)
-                    {
-                        if (BlackjackController.UsingChips)
-                        {
-                            ChipController.AddChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
-                        }
-                    }
-                }
-                else if (splitValue == dealerValue)
-                {
-                    PlayerUI.SplitDraw();
-                }
-                else
-                {
-                    PlayerUI.SplitLose();
-                    
-                    if (isOwner)
-                    {
-                        if (BlackjackController.UsingChips)
-                        {
-                            ChipController.RemoveChips(ChipController.CurrentBet[BlackjackController.TableIndex]);
-                        }
-                    }
+                    if (totalNetHalfChips >= 0) ChipController.AddHalfChips(totalNetHalfChips);
+                    else ChipController.RemoveHalfChips(-totalNetHalfChips);
                 }
             }
-            
+
             SendCustomEventDelayedFrames(nameof(DelayedResetBet), 5);
+            if (ActionUI != null) ActionUI.RefreshView();
         }
 
         public void ForceResetPlayer()
@@ -580,66 +852,75 @@ namespace CentauriCore.Blackjack
             Debug.Log($"Resetting Player {PlayerNum}");
             HasSplit = false;
             CanSplit = false;
+            _settledThisRound = false;
+            CanBet = true;
 
-            PlayerUI.ResetAnimator();
-            
-            Deck.InitializeDeck();
-            
-            NormalDeck.Reset();
-            SplitDeck.Reset();
+            if (PlayerUI != null) PlayerUI.ResetAnimator();
+            if (NormalDeck != null) NormalDeck.Reset();
+            if (SplitDeck != null) SplitDeck.Reset();
 
             if (Networking.IsOwner(gameObject))
             {
                 GlobalReleaseControl();
             }
-            
-            ChipController.ResetBet(BlackjackController.TableIndex);
+
+            if (ChipController != null && BlackjackController != null)
+            {
+                ChipController.ResetBet(BlackjackController.TableIndex);
+            }
+            if (ActionUI != null) ActionUI.RefreshView();
         }
 
         public void DelayedResetBet()
         {
-            ChipController.ResetBet(BlackjackController.TableIndex);
+            if (ChipController != null && BlackjackController != null)
+            {
+                ChipController.ResetBet(BlackjackController.TableIndex);
+            }
+            if (isOwner)
+            {
+                SyncedBetHalfChips = 0;
+                RequestSerialization();
+            }
         }
+
+        #endregion
 
         #region Chip Stuff
 
         public void _Add5ToBet()
         {
-            if (!CanBet || BlackjackController.localGameActive) return;
-            
+            if (!CanBet || BlackjackController.localGameActive || ChipController == null) return;
             ChipController.AddToBet(BlackjackController.TableIndex, 5);
-
-            TotalBet = ChipController.CurrentBet[BlackjackController.TableIndex];
+            SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            TotalBet = SyncedBetHalfChips / 2;
             RequestSerialization();
         }
 
         public void _Add10ToBet()
         {
-            if (!CanBet || BlackjackController.localGameActive) return;
-            
+            if (!CanBet || BlackjackController.localGameActive || ChipController == null) return;
             ChipController.AddToBet(BlackjackController.TableIndex, 10);
-            
-            TotalBet = ChipController.CurrentBet[BlackjackController.TableIndex];
+            SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            TotalBet = SyncedBetHalfChips / 2;
             RequestSerialization();
         }
 
         public void _Remove5FromBet()
         {
-            if (!CanBet || ChipController.CurrentBet[BlackjackController.TableIndex] - 5 < 0 || BlackjackController.localGameActive) return;
-            
+            if (!CanBet || BlackjackController.localGameActive || ChipController == null) return;
             ChipController.TakeFromBet(BlackjackController.TableIndex, 5);
-            
-            TotalBet = ChipController.CurrentBet[BlackjackController.TableIndex];
+            SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            TotalBet = SyncedBetHalfChips / 2;
             RequestSerialization();
         }
 
         public void _Remove10FromBet()
         {
-            if (!CanBet || ChipController.CurrentBet[BlackjackController.TableIndex] - 10 < 0 || BlackjackController.localGameActive) return;
-            
+            if (!CanBet || BlackjackController.localGameActive || ChipController == null) return;
             ChipController.TakeFromBet(BlackjackController.TableIndex, 10);
-            
-            TotalBet = ChipController.CurrentBet[BlackjackController.TableIndex];
+            SyncedBetHalfChips = ChipController.GetBetHalfUnits(BlackjackController.TableIndex);
+            TotalBet = SyncedBetHalfChips / 2;
             RequestSerialization();
         }
 

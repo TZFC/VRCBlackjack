@@ -87,7 +87,9 @@ namespace CentauriCore.Blackjack
 
                     if (normalDeckVal > 0)
                     {
-                        NormalHelper.text = normalDeckVal.ToString();
+                        NormalHelper.text = PlayerController.NormalDeck.DealerValueDisplay != null && !string.IsNullOrEmpty(PlayerController.NormalDeck.DealerValueDisplay.text)
+                            ? PlayerController.NormalDeck.DealerValueDisplay.text
+                            : normalDeckVal.ToString();
                     }
                     else
                     {
@@ -96,7 +98,9 @@ namespace CentauriCore.Blackjack
                 
                     if (splitDeckVal > 0)
                     {
-                        SplitHelper.text = splitDeckVal.ToString();
+                        SplitHelper.text = PlayerController.SplitDeck.DealerValueDisplay != null && !string.IsNullOrEmpty(PlayerController.SplitDeck.DealerValueDisplay.text)
+                            ? PlayerController.SplitDeck.DealerValueDisplay.text
+                            : splitDeckVal.ToString();
                     }
                     else
                     {

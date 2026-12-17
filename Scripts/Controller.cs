@@ -1,9 +1,22 @@
-﻿
-using System;
+﻿/*
+Copyright 2022 CentauriCore
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+ */
+
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using VRC.Udon;
 using VRC.Udon.Common.Interfaces;
 
 namespace CentauriCore.Blackjack
@@ -11,20 +24,53 @@ namespace CentauriCore.Blackjack
     [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
     public class Controller : UdonSharpBehaviour
     {
+        public const int PHASE_IDLE = 0;
+        public const int PHASE_DEALING = 1;
+        public const int PHASE_EARLY_SURRENDER = 2;
+        public const int PHASE_INSURANCE = 3;
+        public const int PHASE_PLAYER_TURNS = 4;
+        public const int PHASE_DEALER_TURN = 5;
+        public const int PHASE_SETTLEMENT = 6;
+
+        public const int ACTION_NONE = 0;
+        public const int ACTION_HIT = 1;
+        public const int ACTION_STAND = 2;
+        public const int ACTION_DOUBLE = 3;
+        public const int ACTION_SPLIT = 4;
+        public const int ACTION_SURRENDER = 5;
+        public const int ACTION_INSURANCE_YES = 6;
+        public const int ACTION_INSURANCE_NO = 7;
+        public const int ACTION_EARLY_SURRENDER_DECLINE = 8;
+
+        public const int HAND_FLAG_FROM_SPLIT = 1;
+        public const int HAND_FLAG_SPLIT_ACE = 2;
+        public const int HAND_FLAG_DOUBLED = 4;
+        public const int HAND_FLAG_SURRENDERED = 8;
+        public const int HAND_FLAG_STOOD = 16;
+
+        public const int SEAT_FLAG_INSURANCE_DECIDED = 1;
+        public const int SEAT_FLAG_EARLY_SURR_DECIDED = 2;
+        public const int SEAT_FLAG_TURN_FINISHED = 4;
+        public const int SEAT_FLAG_ACTIVE_IN_ROUND = 8;
+
+        private const int MAX_SEATS = 7;
+        private const int CARDS_PER_SEAT = BlackjackRulesEngine.MAX_HANDS * BlackjackRulesEngine.MAX_CARDS_PER_HAND; // 44
+
         [UdonSynced] public bool UsingChips;
         public ChipController ChipController;
         [Space]
         [UdonSynced] public bool GameActive;
         [HideInInspector] public bool localGameActive;
         [UdonSynced] public bool ManualPlay = false;
-        [Space] 
+        [Space]
         public AudioController AudioController;
-        [Space] 
+        [Space]
         public Dealer Dealer;
         public Player[] Players;
         [SerializeField] private Player[] ActivePlayers;
         public DeckManager Deck;
-        [Space] 
+        public BlackjackRulesManager RulesManager;
+        [Space]
         [UdonSynced] public bool HelpersEnabled;
 
         [HideInInspector] public bool CanChangeSettings;
@@ -34,14 +80,98 @@ namespace CentauriCore.Blackjack
         [HideInInspector] public Material RendererMaterial;
         [HideInInspector] public Texture RenderTexture;
 
-        private VRCPlayerApi _localPlayer;
+        // Authoritative round & multi-hand state synced by Table Owner
+        [UdonSynced] public int RoundPhase = PHASE_IDLE;
+        [UdonSynced] public int[] SeatHandCards = new int[MAX_SEATS * CARDS_PER_SEAT];
+        [UdonSynced] public int[] SeatHandCardCounts = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+        [UdonSynced] public int[] SeatHandBetsHalfChips = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+        [UdonSynced] public int[] SeatHandFlags = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+        [UdonSynced] public int[] SeatActiveHandCount = new int[MAX_SEATS];
+        [UdonSynced] public int[] SeatCurrentHandIndex = new int[MAX_SEATS];
+        [UdonSynced] public int[] SeatInsuranceBetHalfChips = new int[MAX_SEATS];
+        [UdonSynced] public int[] SeatFlags = new int[MAX_SEATS];
 
+        private int[] _seatProcessedSeq = new int[MAX_SEATS];
+        private int _phaseGeneration = 0;
+        private VRCPlayerApi _localPlayer;
+        private bool justReset = false;
+
+        private void Start()
+        {
+            _localPlayer = Networking.LocalPlayer;
+            EnsureArraysInitialized();
+
+            if (RulesManager == null)
+            {
+                RulesManager = GetComponentInChildren<BlackjackRulesManager>(true);
+            }
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    Players[i].PlayerNum = i;
+                }
+            }
+        }
+
+        public void EnsureArraysInitialized()
+        {
+            if (SeatHandCards == null || SeatHandCards.Length != MAX_SEATS * CARDS_PER_SEAT)
+            {
+                SeatHandCards = new int[MAX_SEATS * CARDS_PER_SEAT];
+                for (int i = 0; i < SeatHandCards.Length; i++) SeatHandCards[i] = -1;
+            }
+            if (SeatHandCardCounts == null || SeatHandCardCounts.Length != MAX_SEATS * BlackjackRulesEngine.MAX_HANDS)
+            {
+                SeatHandCardCounts = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+            }
+            if (SeatHandBetsHalfChips == null || SeatHandBetsHalfChips.Length != MAX_SEATS * BlackjackRulesEngine.MAX_HANDS)
+            {
+                SeatHandBetsHalfChips = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+            }
+            if (SeatHandFlags == null || SeatHandFlags.Length != MAX_SEATS * BlackjackRulesEngine.MAX_HANDS)
+            {
+                SeatHandFlags = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
+            }
+            if (SeatActiveHandCount == null || SeatActiveHandCount.Length != MAX_SEATS)
+            {
+                SeatActiveHandCount = new int[MAX_SEATS];
+            }
+            if (SeatCurrentHandIndex == null || SeatCurrentHandIndex.Length != MAX_SEATS)
+            {
+                SeatCurrentHandIndex = new int[MAX_SEATS];
+            }
+            if (SeatInsuranceBetHalfChips == null || SeatInsuranceBetHalfChips.Length != MAX_SEATS)
+            {
+                SeatInsuranceBetHalfChips = new int[MAX_SEATS];
+            }
+            if (SeatFlags == null || SeatFlags.Length != MAX_SEATS)
+            {
+                SeatFlags = new int[MAX_SEATS];
+            }
+            if (_seatProcessedSeq == null || _seatProcessedSeq.Length != MAX_SEATS)
+            {
+                _seatProcessedSeq = new int[MAX_SEATS];
+            }
+        }
+
+        public int[] GetActiveRules()
+        {
+            if (RulesManager != null)
+            {
+                return RulesManager.GetRules();
+            }
+            return BlackjackRuleConfig.CreateClassicRules();
+        }
 
         public void _TakeOwnership()
         {
+            if (_localPlayer == null) _localPlayer = Networking.LocalPlayer;
             Networking.SetOwner(_localPlayer, gameObject);
-            Networking.SetOwner(_localPlayer, Dealer.gameObject);
-            Networking.SetOwner(_localPlayer, Deck.gameObject);
+            if (Dealer != null) Networking.SetOwner(_localPlayer, Dealer.gameObject);
+            if (Deck != null) Networking.SetOwner(_localPlayer, Deck.gameObject);
+            if (RulesManager != null) Networking.SetOwner(_localPlayer, RulesManager.gameObject);
         }
 
         public void _ToggleManualPlay()
@@ -55,7 +185,7 @@ namespace CentauriCore.Blackjack
             HelpersEnabled = true;
             RequestSerialization();
         }
-        
+
         public void _DeactivateHelpers()
         {
             HelpersEnabled = false;
@@ -65,44 +195,32 @@ namespace CentauriCore.Blackjack
         public void _ActivateChips()
         {
             if (ChipController == null || !ChipController.UseChipSystem) return;
-
             UsingChips = true;
             RequestSerialization();
         }
-        
+
         public void _DeactivateChips()
         {
             if (ChipController == null || !ChipController.UseChipSystem) return;
-
             UsingChips = false;
             RequestSerialization();
-        }
-
-        private void Start()
-        {
-            _localPlayer = Networking.LocalPlayer;
-
-            for (int i = 0; i < Players.Length; i++)
-            {
-                Players[i].PlayerNum = i;
-            }
         }
 
         public void GlobalStartMatch()
         {
             bool canStart = false;
-
-            foreach (var player in Players)
+            for (int i = 0; i < Players.Length; i++)
             {
-                if (player.IsActive)
+                if (Players[i].IsActive)
                 {
                     canStart = true;
+                    break;
                 }
             }
 
             if (!canStart) return;
-            
-            if (!GameActive)
+
+            if (!GameActive && RoundPhase == PHASE_IDLE)
             {
                 SendCustomNetworkEvent(NetworkEventTarget.All, nameof(ResetDelayStart));
             }
@@ -110,11 +228,14 @@ namespace CentauriCore.Blackjack
 
         public void ResetEverything()
         {
-            Dealer.ResetEverything();
+            if (Dealer != null) Dealer.ResetEverything();
 
-            foreach (var player in Players)
+            if (Players != null)
             {
-                player.ResetPlayer();
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    Players[i].ResetPlayer();
+                }
             }
         }
 
@@ -122,36 +243,18 @@ namespace CentauriCore.Blackjack
         {
             if (localGameActive || GameActive) return;
             localGameActive = true;
-            
+
             Debug.Log("Resetting Table for Match Start!");
-            
             ResetEverything();
             SendCustomEventDelayedFrames(nameof(StartMatch), 5);
         }
 
         public void StartMatch()
         {
-            Deck.InitializeDeck();
+            if (AudioController != null) AudioController.PlayStartMatch();
 
-            AudioController.PlayStartMatch();
-            
             if (!Networking.IsOwner(gameObject))
             {
-                var count = 0;
-                for (int i = 0; i < Players.Length; i++)
-                {
-                    if (Players[i].IsActive)
-                    {
-                        count++;
-                    }
-                }
-
-                if (count < 1)
-                {
-                    ActivePlayers = null;
-                    return;
-                }
-                
                 for (int i = 0; i < Players.Length; i++)
                 {
                     if (!Players[i].IsActive)
@@ -161,97 +264,842 @@ namespace CentauriCore.Blackjack
                 }
                 return;
             }
-            
-            GameActive = true;
 
-            ActivePlayers = new Player[Players.Length];
+            EnsureArraysInitialized();
+            ClearAllSeatStates();
 
-            var counter = 0;
-            for (int i = 0; i < Players.Length; i++)
+            if (Deck != null)
+            {
+                Deck.EnsureShoeReadyForNewRound();
+            }
+
+            int activeCount = 0;
+            for (int i = 0; i < Players.Length && i < MAX_SEATS; i++)
             {
                 if (Players[i].IsActive)
                 {
-                    ActivePlayers[counter] = Players[i];
-                    counter++;
+                    activeCount++;
                 }
                 else
                 {
                     Players[i].LockPlayer();
                 }
+                if (Players[i].PlayerUI != null && Players[i].PlayerUI.DealerUIAnimator != null)
+                {
+                    Players[i].PlayerUI.DealerUIAnimator.CrossFadeInFixedTime("Active.PlayerDealerIdleOff", 0f);
+                }
             }
 
-            if (counter < 1)
+            if (activeCount < 1)
             {
                 ActivePlayers = null;
+                localGameActive = false;
+                GameActive = false;
+                RoundPhase = PHASE_IDLE;
+                RequestSerialization();
                 return;
             }
 
-            ActivePlayers = new Player[counter];
-            
-            counter = 0;
-            
-            for (int i = 0; i < Players.Length; i++)
+            ActivePlayers = new Player[activeCount];
+            int idx = 0;
+            for (int i = 0; i < Players.Length && i < MAX_SEATS; i++)
             {
                 if (Players[i].IsActive)
                 {
-                    ActivePlayers[counter] = Players[i];
-                    counter++;
+                    ActivePlayers[idx] = Players[i];
+                    idx++;
+
+                    SeatFlags[i] = SEAT_FLAG_ACTIVE_IN_ROUND;
+                    SeatActiveHandCount[i] = 1;
+                    SeatCurrentHandIndex[i] = 0;
+                    SeatInsuranceBetHalfChips[i] = 0;
+                    SeatHandBetsHalfChips[i * BlackjackRulesEngine.MAX_HANDS] = Players[i].GetEffectiveBetHalfChips();
+                    _seatProcessedSeq[i] = Players[i].PendingActionSeq;
                 }
-                
-                Players[i].PlayerUI.DealerUIAnimator.CrossFadeInFixedTime("Active.PlayerDealerIdleOff", 0f);
             }
-            
+
+            GameActive = true;
+            RoundPhase = PHASE_DEALING;
+            _phaseGeneration++;
+            RequestSerialization();
+
+            // Staggered initial deal: Player card 1 -> Dealer card 1 -> Player card 2 -> Dealer card 2 (if American Peek)
+            int[] rules = GetActiveRules();
+            float delay = 0.2f;
             for (int i = 0; i < ActivePlayers.Length; i++)
             {
-                ActivePlayers[i].SendCustomEventDelayedSeconds("GlobalStartFirstCard", (i+1)/2f);
-                ActivePlayers[i].SendCustomEventDelayedSeconds("GlobalStartSecondCard", (i + 2 + ActivePlayers.Length)/2f);
-
+                int seat = ActivePlayers[i].PlayerNum;
+                ScheduleSeatDeal(seat, delay);
+                delay += 0.3f;
             }
-            
-            Dealer.SendCustomEventDelayedSeconds("GlobalStartFirstCard", (ActivePlayers.Length+1)/2f);
-            Dealer.SendCustomEventDelayedSeconds("GlobalStartSecondCard", (ActivePlayers.Length+1));
-            
-            SendCustomEventDelayedSeconds(nameof(StartActivePlay), (ActivePlayers.Length) + 2f);
-            SendCustomEventDelayedSeconds(nameof(GameActiveRefresh), (ActivePlayers.Length) + 2f);
+
+            Dealer.SendCustomEventDelayedSeconds(nameof(Dealer.GlobalStartFirstCard), delay);
+            delay += 0.35f;
+
+            for (int i = 0; i < ActivePlayers.Length; i++)
+            {
+                int seat = ActivePlayers[i].PlayerNum;
+                ScheduleSeatDeal(seat, delay);
+                delay += 0.3f;
+            }
+
+            if (BlackjackRulesEngine.DealerDealsHoleCardUpfront(rules))
+            {
+                Dealer.SendCustomEventDelayedSeconds(nameof(Dealer.GlobalStartSecondCard), delay);
+                delay += 0.4f;
+            }
+
+            SendCustomEventDelayedSeconds(nameof(EnterPostDealPhase), delay + 0.2f);
+        }
+
+        private void ScheduleSeatDeal(int seat, float delaySeconds)
+        {
+            if (seat == 0) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat0), delaySeconds);
+            else if (seat == 1) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat1), delaySeconds);
+            else if (seat == 2) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat2), delaySeconds);
+            else if (seat == 3) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat3), delaySeconds);
+            else if (seat == 4) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat4), delaySeconds);
+            else if (seat == 5) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat5), delaySeconds);
+            else if (seat == 6) SendCustomEventDelayedSeconds(nameof(OwnerDealInitialCardSeat6), delaySeconds);
+        }
+
+        public void OwnerDealInitialCardSeat0() { OwnerDealInitialCard(0); }
+        public void OwnerDealInitialCardSeat1() { OwnerDealInitialCard(1); }
+        public void OwnerDealInitialCardSeat2() { OwnerDealInitialCard(2); }
+        public void OwnerDealInitialCardSeat3() { OwnerDealInitialCard(3); }
+        public void OwnerDealInitialCardSeat4() { OwnerDealInitialCard(4); }
+        public void OwnerDealInitialCardSeat5() { OwnerDealInitialCard(5); }
+        public void OwnerDealInitialCardSeat6() { OwnerDealInitialCard(6); }
+
+        private void OwnerDealInitialCard(int seat)
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_DEALING) return;
+            if (Deck == null) return;
+            int cardIndex = Deck.DrawNextCard();
+            AddCardToSeatHand(seat, 0, cardIndex);
+            SyncSeatFromController(seat);
+            RequestSerialization();
+        }
+
+        public void EnterPostDealPhase()
+        {
+            if (!Networking.IsOwner(gameObject) || !GameActive) return;
+
+            int[] rules = GetActiveRules();
+            int dealerUpcard = Dealer != null ? Dealer.GetUpcardIndex() : -1;
+
+            // 1) Early Surrender window (if enabled and at least one non-BJ seat is eligible)
+            if (rules[BlackjackRuleConfig.RULE_SURRENDER] == BlackjackRuleConfig.SURRENDER_EARLY)
+            {
+                bool anyEligible = false;
+                for (int s = 0; s < MAX_SEATS; s++)
+                {
+                    if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                    int[] handCards = GetSeatCardsCopy(s, 0);
+                    int count = SeatHandCardCounts[s * BlackjackRulesEngine.MAX_HANDS];
+                    bool canSurr = BlackjackRulesEngine.CanSurrender(handCards, 0, count, false, false, false, false, dealerUpcard, true, rules);
+                    if (canSurr)
+                    {
+                        anyEligible = true;
+                    }
+                    else
+                    {
+                        SeatFlags[s] |= SEAT_FLAG_EARLY_SURR_DECIDED;
+                    }
+                }
+
+                if (anyEligible)
+                {
+                    RoundPhase = PHASE_EARLY_SURRENDER;
+                    _phaseGeneration++;
+                    RequestSerialization();
+                    SyncAllSeatsFromController();
+                    SendCustomEventDelayedSeconds(nameof(PollEarlySurrenderPhase), 0.25f);
+                    ScheduleEarlySurrenderTimeout();
+                    return;
+                }
+            }
+
+            EnterInsuranceOrPeekPhase();
+        }
+
+        private void ScheduleEarlySurrenderTimeout()
+        {
+            int gen = _phaseGeneration;
+            if (gen % 2 == 0) SendCustomEventDelayedSeconds(nameof(TimeoutEarlySurrenderEven), 12f);
+            else SendCustomEventDelayedSeconds(nameof(TimeoutEarlySurrenderOdd), 12f);
+        }
+
+        public void TimeoutEarlySurrenderEven() { if (_phaseGeneration % 2 == 0) ForceFinishEarlySurrender(); }
+        public void TimeoutEarlySurrenderOdd() { if (_phaseGeneration % 2 == 1) ForceFinishEarlySurrender(); }
+
+        private void ForceFinishEarlySurrender()
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_EARLY_SURRENDER) return;
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0)
+                {
+                    SeatFlags[s] |= SEAT_FLAG_EARLY_SURR_DECIDED;
+                }
+            }
+            EnterInsuranceOrPeekPhase();
+        }
+
+        public void PollEarlySurrenderPhase()
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_EARLY_SURRENDER) return;
+
+            PollRemotePlayerActions();
+
+            bool allDecided = true;
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                if ((SeatFlags[s] & SEAT_FLAG_EARLY_SURR_DECIDED) == 0)
+                {
+                    allDecided = false;
+                    break;
+                }
+            }
+
+            if (allDecided)
+            {
+                EnterInsuranceOrPeekPhase();
+                return;
+            }
+
+            SendCustomEventDelayedSeconds(nameof(PollEarlySurrenderPhase), 0.2f);
+        }
+
+        private void EnterInsuranceOrPeekPhase()
+        {
+            if (!Networking.IsOwner(gameObject) || !GameActive) return;
+
+            int[] rules = GetActiveRules();
+            int dealerUpcard = Dealer != null ? Dealer.GetUpcardIndex() : -1;
+
+            // Check if Insurance is offered (Dealer shows Ace and insurance enabled)
+            if (rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] != 0 && BlackjackCard.IsAce(dealerUpcard))
+            {
+                bool anyEligible = false;
+                for (int s = 0; s < MAX_SEATS; s++)
+                {
+                    if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                    // Early-surrendered seats do not take insurance
+                    if ((SeatHandFlags[s * BlackjackRulesEngine.MAX_HANDS] & HAND_FLAG_SURRENDERED) != 0)
+                    {
+                        SeatFlags[s] |= SEAT_FLAG_INSURANCE_DECIDED;
+                        continue;
+                    }
+                    int baseBet = SeatHandBetsHalfChips[s * BlackjackRulesEngine.MAX_HANDS];
+                    if (!UsingChips || BlackjackRulesEngine.GetInsuranceBetHalfChips(baseBet) > 0)
+                    {
+                        anyEligible = true;
+                    }
+                    else
+                    {
+                        SeatFlags[s] |= SEAT_FLAG_INSURANCE_DECIDED;
+                    }
+                }
+
+                if (anyEligible)
+                {
+                    RoundPhase = PHASE_INSURANCE;
+                    _phaseGeneration++;
+                    RequestSerialization();
+                    SyncAllSeatsFromController();
+                    SendCustomEventDelayedSeconds(nameof(PollInsurancePhase), 0.25f);
+                    ScheduleInsuranceTimeout();
+                    return;
+                }
+            }
+
+            EnterDealerPeekOrPlayerTurns();
+        }
+
+        private void ScheduleInsuranceTimeout()
+        {
+            int gen = _phaseGeneration;
+            if (gen % 2 == 0) SendCustomEventDelayedSeconds(nameof(TimeoutInsuranceEven), 12f);
+            else SendCustomEventDelayedSeconds(nameof(TimeoutInsuranceOdd), 12f);
+        }
+
+        public void TimeoutInsuranceEven() { if (_phaseGeneration % 2 == 0) ForceFinishInsurance(); }
+        public void TimeoutInsuranceOdd() { if (_phaseGeneration % 2 == 1) ForceFinishInsurance(); }
+
+        private void ForceFinishInsurance()
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_INSURANCE) return;
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0)
+                {
+                    SeatFlags[s] |= SEAT_FLAG_INSURANCE_DECIDED;
+                }
+            }
+            EnterDealerPeekOrPlayerTurns();
+        }
+
+        public void PollInsurancePhase()
+        {
+            if (!Networking.IsOwner(gameObject) || RoundPhase != PHASE_INSURANCE) return;
+
+            PollRemotePlayerActions();
+
+            bool allDecided = true;
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                if ((SeatFlags[s] & SEAT_FLAG_INSURANCE_DECIDED) == 0)
+                {
+                    allDecided = false;
+                    break;
+                }
+            }
+
+            if (allDecided)
+            {
+                EnterDealerPeekOrPlayerTurns();
+                return;
+            }
+
+            SendCustomEventDelayedSeconds(nameof(PollInsurancePhase), 0.2f);
+        }
+
+        private void EnterDealerPeekOrPlayerTurns()
+        {
+            if (!Networking.IsOwner(gameObject) || !GameActive) return;
+
+            int[] rules = GetActiveRules();
+            int dealerUpcard = Dealer != null ? Dealer.GetUpcardIndex() : -1;
+
+            // American Peek: if dealer upcard is 10 or Ace and dealer has natural BJ, end player turns immediately
+            if (BlackjackRulesEngine.ShouldDealerPeek(dealerUpcard, rules) &&
+                Dealer != null &&
+                Dealer.HasNaturalBlackjack())
+            {
+                for (int s = 0; s < MAX_SEATS; s++)
+                {
+                    if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                    SeatHandFlags[s * BlackjackRulesEngine.MAX_HANDS] |= HAND_FLAG_STOOD;
+                    SeatFlags[s] |= SEAT_FLAG_TURN_FINISHED;
+                }
+                RoundPhase = PHASE_DEALER_TURN;
+                RequestSerialization();
+                SyncAllSeatsFromController();
+                Dealer.StartDealerPlay();
+                return;
+            }
+
+            // Enter Player Turns
+            RoundPhase = PHASE_PLAYER_TURNS;
+
+            bool anyRemainingTurn = false;
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+
+                int handIdx = s * BlackjackRulesEngine.MAX_HANDS;
+                int[] cards = GetSeatCardsCopy(s, 0);
+                int count = SeatHandCardCounts[handIdx];
+
+                if ((SeatHandFlags[handIdx] & HAND_FLAG_SURRENDERED) != 0 ||
+                    BlackjackRulesEngine.IsNaturalBlackjack(cards, 0, count, false, rules))
+                {
+                    SeatHandFlags[handIdx] |= HAND_FLAG_STOOD;
+                    SeatFlags[s] |= SEAT_FLAG_TURN_FINISHED;
+                }
+                else
+                {
+                    anyRemainingTurn = true;
+                }
+            }
+
+            RequestSerialization();
+            SyncAllSeatsFromController();
+
+            if (!anyRemainingTurn)
+            {
+                RoundPhase = PHASE_DEALER_TURN;
+                RequestSerialization();
+                if (Dealer != null) Dealer.StartDealerPlay();
+                return;
+            }
+
+            StartActivePlay();
+            SendCustomEventDelayedSeconds(nameof(GameActiveRefresh), 0.25f);
         }
 
         public void StartActivePlay()
         {
-            foreach (var player in ActivePlayers)
+            if (ActivePlayers == null) return;
+            for (int i = 0; i < ActivePlayers.Length; i++)
             {
-                player.SendCustomNetworkEvent(NetworkEventTarget.All, "StartTurn");
+                int seat = ActivePlayers[i].PlayerNum;
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ActivePlayers[i].SendCustomNetworkEvent(NetworkEventTarget.All, "StartTurn");
+                }
             }
         }
 
         public void GameActiveRefresh()
         {
-            if (!GameActive) return;
-            
-            var isReady = true;
+            if (!Networking.IsOwner(gameObject) || !GameActive || RoundPhase != PHASE_PLAYER_TURNS) return;
 
-            foreach (var player in ActivePlayers)
+            PollRemotePlayerActions();
+
+            bool isReady = true;
+            for (int s = 0; s < MAX_SEATS; s++)
             {
-                if (!player.HasFinishedTurn)
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                if ((SeatFlags[s] & SEAT_FLAG_TURN_FINISHED) == 0)
                 {
-                    isReady = false;
+                    // Also check if seated player marked HasFinishedTurn (e.g. timer expired or left seat)
+                    if (s < Players.Length && (!Players[s].IsActive || Players[s].HasFinishedTurn))
+                    {
+                        ForceFinishSeatTurn(s);
+                    }
+                    else
+                    {
+                        isReady = false;
+                    }
                 }
             }
 
             if (!isReady)
             {
-                SendCustomEventDelayedSeconds(nameof(GameActiveRefresh), 2f);
+                SendCustomEventDelayedSeconds(nameof(GameActiveRefresh), 0.2f);
                 return;
             }
-            
-            Dealer.StartDealerPlay();
+
+            RoundPhase = PHASE_DEALER_TURN;
+            RequestSerialization();
+            if (Dealer != null)
+            {
+                Dealer.StartDealerPlay();
+            }
+        }
+
+        private void PollRemotePlayerActions()
+        {
+            if (Players == null) return;
+            for (int s = 0; s < Players.Length && s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                Player p = Players[s];
+                if (p.PendingActionSeq != _seatProcessedSeq[s])
+                {
+                    _seatProcessedSeq[s] = p.PendingActionSeq;
+                    ProcessSeatAction(s, p.PendingAction);
+                }
+            }
+        }
+
+        public void SubmitLocalOrOwnerAction(Player player, int action)
+        {
+            if (player == null) return;
+            if (Networking.IsOwner(gameObject))
+            {
+                int seat = player.PlayerNum;
+                if (seat >= 0 && seat < MAX_SEATS)
+                {
+                    _seatProcessedSeq[seat] = player.PendingActionSeq;
+                    ProcessSeatAction(seat, action);
+                }
+            }
+        }
+
+        private void ProcessSeatAction(int seat, int action)
+        {
+            if (!Networking.IsOwner(gameObject) || !GameActive) return;
+            if (seat < 0 || seat >= MAX_SEATS) return;
+            if ((SeatFlags[seat] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) return;
+
+            int[] rules = GetActiveRules();
+            int dealerUpcard = Dealer != null ? Dealer.GetUpcardIndex() : -1;
+
+            if (RoundPhase == PHASE_EARLY_SURRENDER)
+            {
+                if ((SeatFlags[seat] & SEAT_FLAG_EARLY_SURR_DECIDED) != 0) return;
+
+                if (action == ACTION_SURRENDER)
+                {
+                    int handIdx = seat * BlackjackRulesEngine.MAX_HANDS;
+                    int[] earlyCards = GetSeatCardsCopy(seat, 0);
+                    int earlyCount = SeatHandCardCounts[handIdx];
+                    if (BlackjackRulesEngine.CanSurrender(earlyCards, 0, earlyCount, false, false, false, false, dealerUpcard, true, rules))
+                    {
+                        SeatHandFlags[handIdx] |= HAND_FLAG_SURRENDERED | HAND_FLAG_STOOD;
+                        SeatFlags[seat] |= SEAT_FLAG_EARLY_SURR_DECIDED | SEAT_FLAG_INSURANCE_DECIDED | SEAT_FLAG_TURN_FINISHED;
+                        if (AudioController != null) AudioController.PlayStand();
+                        RequestSerialization();
+                        SyncSeatFromController(seat);
+                    }
+                }
+                else if (action == ACTION_EARLY_SURRENDER_DECLINE || action == ACTION_STAND)
+                {
+                    SeatFlags[seat] |= SEAT_FLAG_EARLY_SURR_DECIDED;
+                    RequestSerialization();
+                    SyncSeatFromController(seat);
+                }
+                return;
+            }
+
+            if (RoundPhase == PHASE_INSURANCE)
+            {
+                if ((SeatFlags[seat] & SEAT_FLAG_INSURANCE_DECIDED) != 0) return;
+
+                if (action == ACTION_INSURANCE_YES)
+                {
+                    int baseBet = SeatHandBetsHalfChips[seat * BlackjackRulesEngine.MAX_HANDS];
+                    if (BlackjackRulesEngine.CanTakeInsurance(dealerUpcard, false, baseBet, int.MaxValue, false, rules))
+                    {
+                        SeatInsuranceBetHalfChips[seat] = BlackjackRulesEngine.GetInsuranceBetHalfChips(baseBet);
+                    }
+                    SeatFlags[seat] |= SEAT_FLAG_INSURANCE_DECIDED;
+                    RequestSerialization();
+                    SyncSeatFromController(seat);
+                }
+                else if (action == ACTION_INSURANCE_NO || action == ACTION_STAND)
+                {
+                    SeatInsuranceBetHalfChips[seat] = 0;
+                    SeatFlags[seat] |= SEAT_FLAG_INSURANCE_DECIDED;
+                    RequestSerialization();
+                    SyncSeatFromController(seat);
+                }
+                return;
+            }
+
+            if (RoundPhase != PHASE_PLAYER_TURNS) return;
+            if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) != 0) return;
+
+            int activeHands = SeatActiveHandCount[seat];
+            int h = SeatCurrentHandIndex[seat];
+            if (h < 0 || h >= activeHands)
+            {
+                ForceFinishSeatTurn(seat);
+                return;
+            }
+
+            int hSlot = seat * BlackjackRulesEngine.MAX_HANDS + h;
+            int[] handCards = GetSeatCardsCopy(seat, h);
+            int count = SeatHandCardCounts[hSlot];
+            int flags = SeatHandFlags[hSlot];
+            bool isFromSplit = (flags & HAND_FLAG_FROM_SPLIT) != 0;
+            bool isSplitAce = (flags & HAND_FLAG_SPLIT_ACE) != 0;
+            bool isDoubled = (flags & HAND_FLAG_DOUBLED) != 0;
+            bool isSurrendered = (flags & HAND_FLAG_SURRENDERED) != 0;
+            bool isStood = (flags & HAND_FLAG_STOOD) != 0;
+            int handBet = SeatHandBetsHalfChips[hSlot];
+
+            if (action == ACTION_HIT)
+            {
+                if (!BlackjackRulesEngine.CanHit(handCards, 0, count, isSplitAce, isDoubled, isSurrendered, isStood, rules)) return;
+                int card = Deck.DrawNextCard();
+                AddCardToSeatHand(seat, h, card);
+
+                int[] updated = GetSeatCardsCopy(seat, h);
+                int newCount = SeatHandCardCounts[hSlot];
+                int newTotal = BlackjackRulesEngine.EvaluateHandTotal(updated, 0, newCount);
+
+                if (AudioController != null) AudioController.PlayDrawCard();
+
+                if (newTotal >= 21 || BlackjackRulesEngine.IsFiveCardCharlie(updated, 0, newCount, rules))
+                {
+                    if (newTotal > 21 && AudioController != null) AudioController.PlayBust();
+                    SeatHandFlags[hSlot] |= HAND_FLAG_STOOD;
+                    AdvanceSeatHandOrFinish(seat, rules);
+                }
+
+                RequestSerialization();
+                SyncSeatFromController(seat);
+            }
+            else if (action == ACTION_STAND)
+            {
+                SeatHandFlags[hSlot] |= HAND_FLAG_STOOD;
+                if (AudioController != null) AudioController.PlayStand();
+                AdvanceSeatHandOrFinish(seat, rules);
+                RequestSerialization();
+                SyncSeatFromController(seat);
+            }
+            else if (action == ACTION_DOUBLE)
+            {
+                if (!BlackjackRulesEngine.CanDouble(handCards, 0, count, isFromSplit, isSplitAce, isDoubled, isSurrendered, isStood, handBet, int.MaxValue, false, rules))
+                {
+                    return;
+                }
+
+                SeatHandBetsHalfChips[hSlot] = handBet * 2;
+                SeatHandFlags[hSlot] |= HAND_FLAG_DOUBLED | HAND_FLAG_STOOD;
+                int card = Deck.DrawNextCard();
+                AddCardToSeatHand(seat, h, card);
+
+                int[] updated = GetSeatCardsCopy(seat, h);
+                int newCount = SeatHandCardCounts[hSlot];
+                if (BlackjackRulesEngine.IsBust(updated, 0, newCount) && AudioController != null)
+                {
+                    AudioController.PlayBust();
+                }
+                else if (AudioController != null)
+                {
+                    AudioController.PlayDrawCard();
+                }
+
+                AdvanceSeatHandOrFinish(seat, rules);
+                RequestSerialization();
+                SyncSeatFromController(seat);
+            }
+            else if (action == ACTION_SPLIT)
+            {
+                if (!BlackjackRulesEngine.CanSplit(handCards, 0, count, isSplitAce, activeHands, isDoubled, isSurrendered, isStood, handBet, int.MaxValue, false, rules))
+                {
+                    return;
+                }
+
+                int newH = activeHands;
+                int newSlot = seat * BlackjackRulesEngine.MAX_HANDS + newH;
+                SeatActiveHandCount[seat] = activeHands + 1;
+
+                int card0 = handCards[0];
+                int card1 = handCards[1];
+                bool splittingAces = BlackjackCard.IsAce(card0);
+
+                // Reset hand h to [card0] and newH to [card1]
+                int offsetH = seat * CARDS_PER_SEAT + h * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
+                int offsetNew = seat * CARDS_PER_SEAT + newH * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
+
+                for (int c = 0; c < BlackjackRulesEngine.MAX_CARDS_PER_HAND; c++)
+                {
+                    SeatHandCards[offsetH + c] = -1;
+                    SeatHandCards[offsetNew + c] = -1;
+                }
+
+                SeatHandCards[offsetH] = card0;
+                SeatHandCardCounts[hSlot] = 1;
+                SeatHandFlags[hSlot] = HAND_FLAG_FROM_SPLIT | (splittingAces ? HAND_FLAG_SPLIT_ACE : 0);
+
+                SeatHandCards[offsetNew] = card1;
+                SeatHandCardCounts[newSlot] = 1;
+                SeatHandBetsHalfChips[newSlot] = handBet;
+                SeatHandFlags[newSlot] = HAND_FLAG_FROM_SPLIT | (splittingAces ? HAND_FLAG_SPLIT_ACE : 0);
+
+                // Deal 2nd card to both split hands
+                AddCardToSeatHand(seat, h, Deck.DrawNextCard());
+                AddCardToSeatHand(seat, newH, Deck.DrawNextCard());
+
+                if (AudioController != null) AudioController.PlaySplitDeck();
+
+                // Check auto-stand on split hands (e.g. split Aces when HASA/DASA/RSA disabled, or natural 21)
+                EvaluateSplitHandAutoStand(seat, h, rules);
+                EvaluateSplitHandAutoStand(seat, newH, rules);
+
+                AdvanceSeatHandOrFinish(seat, rules);
+                RequestSerialization();
+                SyncSeatFromController(seat);
+            }
+            else if (action == ACTION_SURRENDER)
+            {
+                if (!BlackjackRulesEngine.CanSurrender(handCards, 0, count, isFromSplit, isDoubled, isSurrendered, isStood, dealerUpcard, false, rules))
+                {
+                    return;
+                }
+
+                SeatHandFlags[hSlot] |= HAND_FLAG_SURRENDERED | HAND_FLAG_STOOD;
+                if (AudioController != null) AudioController.PlayStand();
+                AdvanceSeatHandOrFinish(seat, rules);
+                RequestSerialization();
+                SyncSeatFromController(seat);
+            }
+        }
+
+        private void EvaluateSplitHandAutoStand(int seat, int handIdx, int[] rules)
+        {
+            int slot = seat * BlackjackRulesEngine.MAX_HANDS + handIdx;
+            int[] cards = GetSeatCardsCopy(seat, handIdx);
+            int count = SeatHandCardCounts[slot];
+            bool isSplitAce = (SeatHandFlags[slot] & HAND_FLAG_SPLIT_ACE) != 0;
+            int total = BlackjackRulesEngine.EvaluateHandTotal(cards, 0, count);
+
+            if (total >= 21)
+            {
+                SeatHandFlags[slot] |= HAND_FLAG_STOOD;
+                return;
+            }
+
+            if (isSplitAce)
+            {
+                // Note: pass usingChips=false to check rule-level legality (client already enforces chip affordability)
+                if (BlackjackRulesEngine.ShouldAutoStandAfterSplitAceDeal(
+                    cards, 0, count, true, SeatActiveHandCount[seat], SeatHandBetsHalfChips[slot], int.MaxValue, false, rules))
+                {
+                    SeatHandFlags[slot] |= HAND_FLAG_STOOD;
+                }
+            }
+        }
+
+        private void AdvanceSeatHandOrFinish(int seat, int[] rules)
+        {
+            int activeHands = SeatActiveHandCount[seat];
+            for (int h = 0; h < activeHands; h++)
+            {
+                int slot = seat * BlackjackRulesEngine.MAX_HANDS + h;
+                if ((SeatHandFlags[slot] & (HAND_FLAG_STOOD | HAND_FLAG_SURRENDERED)) == 0)
+                {
+                    int[] cards = GetSeatCardsCopy(seat, h);
+                    int count = SeatHandCardCounts[slot];
+                    if (BlackjackRulesEngine.EvaluateHandTotal(cards, 0, count) < 21 &&
+                        !BlackjackRulesEngine.IsFiveCardCharlie(cards, 0, count, rules))
+                    {
+                        SeatCurrentHandIndex[seat] = h;
+                        return;
+                    }
+                    SeatHandFlags[slot] |= HAND_FLAG_STOOD;
+                }
+            }
+
+            ForceFinishSeatTurn(seat);
+        }
+
+        private void ForceFinishSeatTurn(int seat)
+        {
+            SeatFlags[seat] |= SEAT_FLAG_TURN_FINISHED;
+            if (Players != null && seat >= 0 && seat < Players.Length)
+            {
+                Players[seat].SendCustomNetworkEvent(NetworkEventTarget.All, nameof(Player.EndTurn));
+            }
+        }
+
+        private void AddCardToSeatHand(int seat, int handIdx, int cardIndex)
+        {
+            int slot = seat * BlackjackRulesEngine.MAX_HANDS + handIdx;
+            int count = SeatHandCardCounts[slot];
+            if (count >= BlackjackRulesEngine.MAX_CARDS_PER_HAND) return;
+
+            int flatIdx = seat * CARDS_PER_SEAT + handIdx * BlackjackRulesEngine.MAX_CARDS_PER_HAND + count;
+            SeatHandCards[flatIdx] = cardIndex;
+            SeatHandCardCounts[slot] = count + 1;
+        }
+
+        public int[] GetSeatCardsCopy(int seat, int handIdx)
+        {
+            int[] arr = new int[BlackjackRulesEngine.MAX_CARDS_PER_HAND];
+            int baseOffset = seat * CARDS_PER_SEAT + handIdx * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
+            for (int i = 0; i < BlackjackRulesEngine.MAX_CARDS_PER_HAND; i++)
+            {
+                if (SeatHandCards != null && baseOffset + i < SeatHandCards.Length)
+                {
+                    arr[i] = SeatHandCards[baseOffset + i];
+                }
+                else
+                {
+                    arr[i] = -1;
+                }
+            }
+            return arr;
+        }
+
+        private void ClearAllSeatStates()
+        {
+            for (int i = 0; i < SeatHandCards.Length; i++) SeatHandCards[i] = -1;
+            for (int i = 0; i < SeatHandCardCounts.Length; i++) SeatHandCardCounts[i] = 0;
+            for (int i = 0; i < SeatHandBetsHalfChips.Length; i++) SeatHandBetsHalfChips[i] = 0;
+            for (int i = 0; i < SeatHandFlags.Length; i++) SeatHandFlags[i] = 0;
+            for (int i = 0; i < SeatActiveHandCount.Length; i++) SeatActiveHandCount[i] = 0;
+            for (int i = 0; i < SeatCurrentHandIndex.Length; i++) SeatCurrentHandIndex[i] = 0;
+            for (int i = 0; i < SeatInsuranceBetHalfChips.Length; i++) SeatInsuranceBetHalfChips[i] = 0;
+            for (int i = 0; i < SeatFlags.Length; i++) SeatFlags[i] = 0;
+        }
+
+        public bool AnyLiveNonBjNonSurrenderedHand()
+        {
+            int[] rules = GetActiveRules();
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                int hands = SeatActiveHandCount[s];
+                for (int h = 0; h < hands; h++)
+                {
+                    int slot = s * BlackjackRulesEngine.MAX_HANDS + h;
+                    if ((SeatHandFlags[slot] & HAND_FLAG_SURRENDERED) != 0) continue;
+                    int[] cards = GetSeatCardsCopy(s, h);
+                    int count = SeatHandCardCounts[slot];
+                    if (BlackjackRulesEngine.IsBust(cards, 0, count)) continue;
+                    bool fromSplit = (SeatHandFlags[slot] & HAND_FLAG_FROM_SPLIT) != 0;
+                    if (BlackjackRulesEngine.IsNaturalBlackjack(cards, 0, count, fromSplit, rules)) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool AnyNaturalBjHand()
+        {
+            int[] rules = GetActiveRules();
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                int hands = SeatActiveHandCount[s];
+                for (int h = 0; h < hands; h++)
+                {
+                    int slot = s * BlackjackRulesEngine.MAX_HANDS + h;
+                    if ((SeatHandFlags[slot] & HAND_FLAG_SURRENDERED) != 0) continue;
+                    int[] cards = GetSeatCardsCopy(s, h);
+                    int count = SeatHandCardCounts[slot];
+                    bool fromSplit = (SeatHandFlags[slot] & HAND_FLAG_FROM_SPLIT) != 0;
+                    if (BlackjackRulesEngine.IsNaturalBlackjack(cards, 0, count, fromSplit, rules)) return true;
+                }
+            }
+            return false;
+        }
+
+        private void SyncSeatFromController(int seat)
+        {
+            if (Players != null && seat >= 0 && seat < Players.Length)
+            {
+                Players[seat].SyncFromController();
+            }
+        }
+
+        private void SyncAllSeatsFromController()
+        {
+            if (Players == null) return;
+            for (int i = 0; i < Players.Length && i < MAX_SEATS; i++)
+            {
+                Players[i].SyncFromController();
+            }
         }
 
         public void FinishMatch()
         {
+            if (!Networking.IsOwner(gameObject)) return;
+
             GameActive = false;
+            RoundPhase = PHASE_SETTLEMENT;
             RequestSerialization();
-            Dealer.RequestSerialization();
+            if (Dealer != null) Dealer.RequestSerialization();
             SendCustomNetworkEvent(NetworkEventTarget.All, nameof(GlobalFinishMatch));
+        }
+
+        public void GlobalFinishMatch()
+        {
+            localGameActive = false;
+            SyncAllSeatsFromController();
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    Players[i].SetWinState();
+                }
+            }
+
+            if (Networking.IsOwner(gameObject))
+            {
+                RoundPhase = PHASE_IDLE;
+                RequestSerialization();
+            }
         }
 
         public void ResetTable()
@@ -259,21 +1107,33 @@ namespace CentauriCore.Blackjack
             if (Networking.IsOwner(gameObject))
             {
                 GameActive = false;
+                RoundPhase = PHASE_IDLE;
+                EnsureArraysInitialized();
+                ClearAllSeatStates();
                 RequestSerialization();
             }
-            
-            foreach (var player in Players)
+
+            localGameActive = false;
+
+            if (Dealer != null)
             {
-                player.ForceResetPlayer();
+                Dealer.ResetEverything();
+            }
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    Players[i].ForceResetPlayer();
+                }
             }
         }
 
-        private bool justReset = false;
         public void ForceGlobalReset()
         {
             if (justReset || !Networking.IsOwner(gameObject)) return;
             justReset = true;
-            
+
             SendCustomNetworkEvent(NetworkEventTarget.All, nameof(ResetTable));
             SendCustomEventDelayedSeconds(nameof(ResetReset), 2f);
         }
@@ -286,16 +1146,6 @@ namespace CentauriCore.Blackjack
         public void ResetReset()
         {
             justReset = false;
-        }
-
-        public void GlobalFinishMatch()
-        {
-            localGameActive = false;
-            
-            foreach (var player in Players)
-            {
-                player.SetWinState();
-            }
         }
 
         public override void OnOwnershipTransferred(VRCPlayerApi player)
@@ -311,6 +1161,7 @@ namespace CentauriCore.Blackjack
         public override void OnDeserialization()
         {
             localGameActive = GameActive;
+            SyncAllSeatsFromController();
         }
 
         public void ResetChips()

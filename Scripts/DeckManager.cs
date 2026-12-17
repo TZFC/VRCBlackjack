@@ -14,11 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
  */
 
-using System;
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using VRC.Udon;
 
 namespace CentauriCore.Blackjack
 {
@@ -27,63 +25,172 @@ namespace CentauriCore.Blackjack
     {
         [Header("Deck Manager")]
         [Space(20)]
-        [UdonSynced] public int NumberOfDecks = 2;
-        public GameObject[] CardReferences = new GameObject[53];
-        /*
-         * 0 - Empty Card
-         * 1/4 - 2
-         * 5/8 - 3
-         * 9/12 - 4
-         * 13/16 - 5
-         * 17/20 - 6
-         * 21/24 - 7
-         * 25/28 - 8
-         * 19/32 - 9
-         * 33/48 - 10
-         * 49/52 - 11
-         */
-        public int[] NumOfEachCardLeft;
+        [UdonSynced] public int NumberOfDecks = 6;
+        [UdonSynced] public int PenetrationPercent = 75;
+        public GameObject[] CardReferences = new GameObject[52];
 
+        // Shoe state (synced by table owner)
+        [UdonSynced] public int[] ShoeCards;
+        [UdonSynced] public int ShoeDrawIndex = 0;
+        [UdonSynced] public int RunningCount = 0;
+        [UdonSynced] public int ShoeDeckCount = 0;
+
+        public BlackjackRulesManager RulesManager;
+        public Controller GameController;
+
+        // Legacy field kept for compatibility with any Inspector references
+        [HideInInspector] public int[] NumOfEachCardLeft;
 
         private void Start()
         {
-            InitializeDeck();
+            NumberOfDecks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            PenetrationPercent = BlackjackShoe.ClampPenetrationPercent(PenetrationPercent);
+            if (Networking.IsOwner(gameObject))
+            {
+                BuildAndShuffleShoe();
+            }
         }
 
         public void AddDeck()
         {
+            if (RulesManager != null)
+            {
+                RulesManager._AddDeck();
+                return;
+            }
+            if (NumberOfDecks >= 8) return;
             NumberOfDecks++;
             RequestSerialization();
         }
-        
+
         public void SubtractDeck()
         {
-            if (NumberOfDecks <= 2f)
+            if (RulesManager != null)
             {
-                NumberOfDecks = 2;
+                RulesManager._SubtractDeck();
+                return;
+            }
+            if (NumberOfDecks <= 1)
+            {
+                NumberOfDecks = 1;
                 RequestSerialization();
                 return;
             }
-            
             NumberOfDecks--;
             RequestSerialization();
         }
 
-        public void InitializeDeck()
+        public void ApplyRuleSettings(int deckCount, int penetrationPercent)
         {
-            NumOfEachCardLeft = new int[CardReferences.Length];
+            int clampedDecks = BlackjackShoe.ClampDeckCount(deckCount);
+            int clampedPen = BlackjackShoe.ClampPenetrationPercent(penetrationPercent);
 
-            for (int i = 0; i < NumOfEachCardLeft.Length; i++)
+            bool deckCountChanged = NumberOfDecks != clampedDecks;
+            NumberOfDecks = clampedDecks;
+            PenetrationPercent = clampedPen;
+
+            if (Networking.IsOwner(gameObject))
             {
-                if (i == 0)
+                if (deckCountChanged && (GameController == null || !GameController.GameActive))
                 {
-                    NumOfEachCardLeft[i] = 999;
+                    BuildAndShuffleShoe();
                 }
                 else
                 {
-                    NumOfEachCardLeft[i] = NumberOfDecks;
+                    RequestSerialization();
                 }
             }
+        }
+
+        /// <summary>
+        /// Called at the start of a round. Only reshuffles when shoe is empty, uninitialized,
+        /// deck count changed, or penetration cut-card threshold has been reached.
+        /// </summary>
+        public void EnsureShoeReadyForNewRound()
+        {
+            if (!Networking.IsOwner(gameObject)) return;
+
+            int targetDecks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            if (ShoeCards == null ||
+                ShoeCards.Length != targetDecks * BlackjackCard.CARDS_PER_DECK ||
+                ShoeDeckCount != targetDecks ||
+                BlackjackShoe.NeedsReshuffle(ShoeCards.Length, ShoeDrawIndex, PenetrationPercent))
+            {
+                BuildAndShuffleShoe();
+            }
+        }
+
+        public void ForceReshuffleShoe()
+        {
+            if (!Networking.IsOwner(gameObject)) return;
+            BuildAndShuffleShoe();
+        }
+
+        /// <summary>
+        /// Legacy entry point kept safe: ensures shoe exists rather than resetting every hand.
+        /// </summary>
+        public void InitializeDeck()
+        {
+            EnsureShoeReadyForNewRound();
+        }
+
+        private void BuildAndShuffleShoe()
+        {
+            int decks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            ShoeDeckCount = decks;
+            ShoeCards = BlackjackShoe.BuildOrderedShoe(decks);
+
+            // Fisher-Yates shuffle using UnityEngine.Random (UdonSharp-safe)
+            for (int i = ShoeCards.Length - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int tmp = ShoeCards[i];
+                ShoeCards[i] = ShoeCards[j];
+                ShoeCards[j] = tmp;
+            }
+
+            ShoeDrawIndex = 0;
+            RunningCount = 0;
+            RequestSerialization();
+        }
+
+        /// <summary>
+        /// Pops the next card index (0..51) from the shared Fisher-Yates shoe.
+        /// Owner-authoritative.
+        /// </summary>
+        public int DrawNextCard()
+        {
+            if (ShoeCards == null || ShoeCards.Length == 0 || ShoeDrawIndex >= ShoeCards.Length)
+            {
+                BuildAndShuffleShoe();
+            }
+
+            int cardIndex = ShoeCards[ShoeDrawIndex];
+            ShoeDrawIndex++;
+            RunningCount += BlackjackCard.GetHiLoValue(cardIndex);
+            RequestSerialization();
+            return cardIndex;
+        }
+
+        public int GetCardsRemaining()
+        {
+            if (ShoeCards == null) return BlackjackShoe.ClampDeckCount(NumberOfDecks) * BlackjackCard.CARDS_PER_DECK;
+            int rem = ShoeCards.Length - ShoeDrawIndex;
+            return rem < 0 ? 0 : rem;
+        }
+
+        public int GetTotalShoeCards()
+        {
+            if (ShoeCards == null || ShoeCards.Length == 0)
+            {
+                return BlackjackShoe.ClampDeckCount(NumberOfDecks) * BlackjackCard.CARDS_PER_DECK;
+            }
+            return ShoeCards.Length;
+        }
+
+        public float GetTrueCount()
+        {
+            return BlackjackShoe.GetTrueCount(RunningCount, GetTotalShoeCards(), ShoeDrawIndex);
         }
     }
 }
