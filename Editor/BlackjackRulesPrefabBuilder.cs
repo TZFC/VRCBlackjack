@@ -787,9 +787,9 @@ namespace CentauriCore.Blackjack
                 Object.DestroyImmediate(oldWall.gameObject);
             }
 
-            GameObject wallCanvasGo = CreateWorldCanvas("StrategyWallCanvas", blackjackRoot, new Vector2(2200f, 1360f), 0.001f);
-            wallCanvasGo.transform.localPosition = new Vector3(0f, 1.88f, -1.75f);
-            wallCanvasGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            GameObject wallCanvasGo = CreateWorldCanvas("StrategyWallCanvas", blackjackRoot, new Vector2(2200f, 1360f), 0.0014f);
+            wallCanvasGo.transform.localPosition = new Vector3(0f, 2.0f, 5.5f);
+            wallCanvasGo.transform.localRotation = Quaternion.identity;
 
             StrategyWallUI wallUI = wallCanvasGo.AddUdonSharpComponent<StrategyWallUI>();
             wallUI.RulesManager = rulesManager;
