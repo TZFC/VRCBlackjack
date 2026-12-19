@@ -77,7 +77,7 @@ namespace CentauriCore.Blackjack
         private bool _pendingBustAudio = false;
         private int _lastBaseBetHalfChips = 0;
         private float _lastActionTime = -10f;
-        private const float ACTION_DEBOUNCE_SECONDS = 0.25f;
+        private const float ACTION_DEBOUNCE_SECONDS = 0.40f;
 
         public bool isRunningProperty
         {
@@ -897,8 +897,11 @@ namespace CentauriCore.Blackjack
         public void NextHand()
         {
             if (!isOwner || BlackjackController == null) return;
+            float now = Time.unscaledTime;
+            if (now - _lastActionTime < ACTION_DEBOUNCE_SECONDS) return;
             if (BlackjackController.localGameActive || BlackjackController.GameActive) return;
             if (BlackjackController.RoundPhase != Controller.PHASE_IDLE) return;
+            _lastActionTime = now;
 
             if (BlackjackController.UsingChips && ChipController != null && ChipController.GetBetHalfUnits(BlackjackController.TableIndex) <= 0)
             {

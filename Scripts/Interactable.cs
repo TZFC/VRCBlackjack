@@ -35,12 +35,17 @@ namespace CentauriCore.Blackjack
 
         public Transform Fingie;
         public Transform ClosestPoint;
+        public float DebounceSeconds = 0.45f;
+        public float ReleaseMargin = 0.025f;
 
         private VRCPlayerApi _localPlayer;
         private Collider col;
         private bool isPressingLeft;
         private bool isPressingRight;
         private bool hasPressViz;
+        private float _lastPressTime = -10f;
+        private float _leftPressTime = -10f;
+        private float _rightPressTime = -10f;
 
 
         public void Start()
@@ -49,6 +54,12 @@ namespace CentauriCore.Blackjack
             col = GetComponent<Collider>();
             hasPressViz = PressViz != null;
             Active = false;
+        }
+
+        private void OnDisable()
+        {
+            isPressingLeft = false;
+            isPressingRight = false;
         }
         
         public override void PostLateUpdate()
@@ -60,7 +71,12 @@ namespace CentauriCore.Blackjack
 
         public void CheckButton()
         {
-            if (!Active || !_localPlayer.IsUserInVR()) return;
+            if (!Active || _localPlayer == null || !_localPlayer.IsUserInVR())
+            {
+                isPressingLeft = false;
+                isPressingRight = false;
+                return;
+            }
 
             var leftHandPos = Vector3.zero;
             var rightHandPos = Vector3.zero;
@@ -76,16 +92,21 @@ namespace CentauriCore.Blackjack
                 rightHandPos = _localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.RightHand).position;
             }
 
+            float now = Time.unscaledTime;
+            Vector3 leftClosest = col.ClosestPoint(leftHandPos);
             if (Fingie != null && ClosestPoint != null)
             {
                 Fingie.position = leftHandPos;
-                ClosestPoint.position = col.ClosestPoint(leftHandPos);
+                ClosestPoint.position = leftClosest;
             }
             
-            if (col.ClosestPoint(leftHandPos) == leftHandPos && !isPressingLeft && leftHandPos != Vector3.zero)
+            bool leftInside = leftHandPos != Vector3.zero && (leftClosest - leftHandPos).sqrMagnitude < 1e-8f;
+            if (leftInside && !isPressingLeft && (now - _lastPressTime >= DebounceSeconds))
             {
                 TargetBehaviour.SendCustomEvent(Event);
                 isPressingLeft = true;
+                _lastPressTime = now;
+                _leftPressTime = now;
                 _localPlayer.PlayHapticEventInHand(VRC_Pickup.PickupHand.Left, 0.2f, 0.5f, 0.1f);
 
                 if (hasPressViz)
@@ -95,16 +116,19 @@ namespace CentauriCore.Blackjack
                 
                 Debug.Log($"Pressed button for {transform.parent.name} | LEFT HAND");
             }
-            else if (col.ClosestPoint(leftHandPos) != leftHandPos)
+            else if (!leftInside && isPressingLeft && (now - _leftPressTime >= 0.15f) && Vector3.Distance(leftClosest, leftHandPos) >= ReleaseMargin)
             {
                 isPressingLeft = false;
             }
             
-            
-            if (col.ClosestPoint(rightHandPos) == rightHandPos && !isPressingRight&& rightHandPos != Vector3.zero)
+            Vector3 rightClosest = col.ClosestPoint(rightHandPos);
+            bool rightInside = rightHandPos != Vector3.zero && (rightClosest - rightHandPos).sqrMagnitude < 1e-8f;
+            if (rightInside && !isPressingRight && (now - _lastPressTime >= DebounceSeconds))
             {
                 TargetBehaviour.SendCustomEvent(Event);
                 isPressingRight = true;
+                _lastPressTime = now;
+                _rightPressTime = now;
                 _localPlayer.PlayHapticEventInHand(VRC_Pickup.PickupHand.Right, 0.2f, 0.5f, 0.1f);
                 
                 if (hasPressViz)
@@ -114,7 +138,7 @@ namespace CentauriCore.Blackjack
                 
                 Debug.Log($"Pressed button for {transform.parent.name} | RIGHT HAND");
             }
-            else if (col.ClosestPoint(rightHandPos) != rightHandPos)
+            else if (!rightInside && isPressingRight && (now - _rightPressTime >= 0.15f) && Vector3.Distance(rightClosest, rightHandPos) >= ReleaseMargin)
             {
                 isPressingRight = false;
             }

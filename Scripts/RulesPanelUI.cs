@@ -73,8 +73,8 @@ namespace CentauriCore.Blackjack
 
         private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
-        // Strictly local to each player; default ON.
-        private bool _visible = true;
+        // Strictly local to each player; default OFF.
+        private bool _visible = false;
         private float _nextRefreshTime = 0f;
 
         private void Start()
@@ -92,7 +92,7 @@ namespace CentauriCore.Blackjack
             BoxCollider bc = GetComponent<BoxCollider>();
             if (bc != null) bc.isTrigger = true;
             ApplyVisibility();
-            RefreshView();
+            if (_visible) RefreshView();
         }
 
         private void Update()

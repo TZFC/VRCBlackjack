@@ -31,8 +31,8 @@ namespace CentauriCore.Blackjack
         private const int TOTAL_CELLS = (HARD_ROWS + SOFT_ROWS + PAIR_ROWS) * COLS;
         private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
-        // Strictly local to each player; default ON.
-        private bool _visible = true;
+        // Strictly local to each player; default OFF.
+        private bool _visible = false;
         private float _nextCheckTime = 0f;
         private string _lastRuleSig = "";
         private int _lastTrueTenths = -99999;
@@ -52,7 +52,7 @@ namespace CentauriCore.Blackjack
             BoxCollider bc = GetComponent<BoxCollider>();
             if (bc != null) bc.isTrigger = true;
             ApplyVisibility();
-            RefreshChart(true);
+            if (_visible) RefreshChart(true);
         }
 
         private void Update()
