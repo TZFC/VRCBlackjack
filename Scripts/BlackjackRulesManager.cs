@@ -38,7 +38,8 @@ namespace CentauriCore.Blackjack
         private string _customPresetsBlob = "";
         private string[] _presetNames;
         private int _selectedPresetIndex = 0;
-        private string _statusMessage = "";
+        private string _statusKey = BlackjackLocalization.STATUS_NONE;
+        private string _statusArg = "";
         private bool _initialized = false;
 
         private void Start()
@@ -93,12 +94,12 @@ namespace CentauriCore.Blackjack
             if (GameController == null) return true;
             if (!Networking.IsOwner(GameController.gameObject))
             {
-                SetStatus("Take dealer ownership to edit rules.");
+                SetStatus(BlackjackLocalization.STATUS_TAKE_OWNERSHIP, "");
                 return false;
             }
             if (GameController.localGameActive || GameController.GameActive)
             {
-                SetStatus("Finish current hand before changing rules.");
+                SetStatus(BlackjackLocalization.STATUS_FINISH_HAND, "");
                 return false;
             }
             return true;
@@ -338,7 +339,7 @@ namespace CentauriCore.Blackjack
             if (Deck != null)
             {
                 Deck.ForceReshuffleShoe();
-                SetStatus("Shoe reshuffled.");
+                SetStatus(BlackjackLocalization.STATUS_SHOE_RESHUFFLED, "");
             }
             RefreshUI();
         }
@@ -352,7 +353,7 @@ namespace CentauriCore.Blackjack
             if (!CanModifyRules()) return;
             ActiveRules = BlackjackRuleConfig.CreateClassicRules();
             _selectedPresetIndex = 0;
-            SetStatus("Loaded Classic preset.");
+            SetStatus(BlackjackLocalization.STATUS_LOADED_CLASSIC, "");
             CommitRuleChange(BlackjackRuleConfig.PRESET_CLASSIC_NAME);
         }
 
@@ -361,7 +362,7 @@ namespace CentauriCore.Blackjack
             if (!CanModifyRules()) return;
             ActiveRules = BlackjackRuleConfig.CreateVegasRules();
             _selectedPresetIndex = 1;
-            SetStatus("Loaded Vegas preset.");
+            SetStatus(BlackjackLocalization.STATUS_LOADED_VEGAS, "");
             CommitRuleChange(BlackjackRuleConfig.PRESET_VEGAS_NAME);
         }
 
@@ -390,7 +391,7 @@ namespace CentauriCore.Blackjack
 
             ActiveRules = BlackjackRuleConfig.GetPresetRulesByIndex(_customPresetsBlob, _selectedPresetIndex);
             string presetName = _presetNames[_selectedPresetIndex];
-            SetStatus("Loaded preset: " + presetName);
+            SetStatus(BlackjackLocalization.STATUS_LOADED_PRESET, presetName);
             CommitRuleChange(presetName);
         }
 
@@ -413,7 +414,7 @@ namespace CentauriCore.Blackjack
             string nextBlob = BlackjackRuleConfig.UpsertCustomPreset(_customPresetsBlob, rawName, ActiveRules, out ok, out err);
             if (!ok)
             {
-                SetStatus(err);
+                SetStatus(BlackjackLocalization.STATUS_RAW, err);
                 RefreshUI();
                 return;
             }
@@ -438,7 +439,7 @@ namespace CentauriCore.Blackjack
                 RequestSerialization();
             }
 
-            SetStatus("Saved preset: " + cleanName);
+            SetStatus(BlackjackLocalization.STATUS_SAVED_PRESET, cleanName);
             RefreshUI();
         }
 
@@ -447,7 +448,7 @@ namespace CentauriCore.Blackjack
             RefreshPresetList();
             if (_selectedPresetIndex < 2 || _selectedPresetIndex >= _presetNames.Length)
             {
-                SetStatus("Cannot delete Classic or Vegas.");
+                SetStatus(BlackjackLocalization.STATUS_CANNOT_DELETE_BUILTIN, "");
                 RefreshUI();
                 return;
             }
@@ -458,7 +459,7 @@ namespace CentauriCore.Blackjack
             string nextBlob = BlackjackRuleConfig.DeleteCustomPreset(_customPresetsBlob, targetName, out ok, out err);
             if (!ok)
             {
-                SetStatus(err);
+                SetStatus(BlackjackLocalization.STATUS_RAW, err);
                 RefreshUI();
                 return;
             }
@@ -470,7 +471,7 @@ namespace CentauriCore.Blackjack
             {
                 _selectedPresetIndex = _presetNames.Length - 1;
             }
-            SetStatus("Deleted preset: " + targetName);
+            SetStatus(BlackjackLocalization.STATUS_DELETED_PRESET, targetName);
             RefreshUI();
         }
 
@@ -498,12 +499,19 @@ namespace CentauriCore.Blackjack
 
         public string GetStatusMessage()
         {
-            return _statusMessage;
+            int lang = GameController != null ? GameController.Language : BlackjackLocalization.LANG_EN;
+            return GetStatusMessage(lang);
         }
 
-        private void SetStatus(string msg)
+        public string GetStatusMessage(int lang)
         {
-            _statusMessage = msg != null ? msg : "";
+            return BlackjackLocalization.FormatStatusMessage(_statusKey, _statusArg, lang);
+        }
+
+        private void SetStatus(string statusKey, string arg)
+        {
+            _statusKey = statusKey != null ? statusKey : BlackjackLocalization.STATUS_NONE;
+            _statusArg = arg != null ? arg : "";
         }
 
         private void RefreshPresetList()
@@ -556,6 +564,14 @@ namespace CentauriCore.Blackjack
             ActiveRules = BlackjackRuleConfig.SanitizeRules(ActiveRules);
             SyncDeckSettings();
             RefreshUI();
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (RulesUI != null)
+            {
+                RulesUI.ApplyLanguage(lang);
+            }
         }
 
         public void RefreshUI()

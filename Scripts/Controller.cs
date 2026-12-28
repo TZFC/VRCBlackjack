@@ -72,8 +72,11 @@ namespace CentauriCore.Blackjack
         [SerializeField] private Player[] ActivePlayers;
         public DeckManager Deck;
         public BlackjackRulesManager RulesManager;
+        public CountIndicatorUI CountIndicator;
+        public StrategyWallUI StrategyWall;
         [Space]
         [UdonSynced] public bool HelpersEnabled;
+        [UdonSynced] public int Language = BlackjackLocalization.LANG_EN;
 
         [HideInInspector] public bool CanChangeSettings;
         [HideInInspector] public int TableIndex;
@@ -110,6 +113,14 @@ namespace CentauriCore.Blackjack
             {
                 RulesManager = GetComponentInChildren<BlackjackRulesManager>(true);
             }
+            if (CountIndicator == null)
+            {
+                CountIndicator = GetComponentInChildren<CountIndicatorUI>(true);
+            }
+            if (StrategyWall == null)
+            {
+                StrategyWall = GetComponentInChildren<StrategyWallUI>(true);
+            }
 
             if (Players != null)
             {
@@ -118,6 +129,8 @@ namespace CentauriCore.Blackjack
                     Players[i].PlayerNum = i;
                 }
             }
+
+            ApplyLanguageToAllUI();
         }
 
         public void EnsureArraysInitialized()
@@ -209,6 +222,50 @@ namespace CentauriCore.Blackjack
             if (ChipController == null || !ChipController.UseChipSystem) return;
             UsingChips = false;
             RequestSerialization();
+        }
+
+        public void _ToggleLanguage()
+        {
+            Language = BlackjackLocalization.ToggleLanguage(Language);
+            ApplyLanguageToAllUI();
+            if (Networking.IsOwner(gameObject))
+            {
+                RequestSerialization();
+            }
+        }
+
+        public void ApplyLanguageToAllUI()
+        {
+            if (Dealer != null && Dealer.DealerUI != null)
+            {
+                Dealer.DealerUI.ApplyLanguage(Language);
+            }
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    if (Players[i] != null)
+                    {
+                        Players[i].ApplyLanguage(Language);
+                    }
+                }
+            }
+
+            if (RulesManager != null)
+            {
+                RulesManager.ApplyLanguage(Language);
+            }
+
+            if (CountIndicator != null)
+            {
+                CountIndicator.ApplyLanguage(Language);
+            }
+
+            if (StrategyWall != null)
+            {
+                StrategyWall.ApplyLanguage(Language);
+            }
         }
 
         public void GlobalStartMatch()
@@ -1226,6 +1283,7 @@ namespace CentauriCore.Blackjack
         {
             localGameActive = GameActive;
             SyncAllSeatsFromController();
+            ApplyLanguageToAllUI();
         }
 
         public void ResetChips()

@@ -61,6 +61,10 @@ namespace CentauriCore.Blackjack
         [Space]
         public GameObject DealerValuesCanvas;
         public TextMeshProUGUI DealerValues;
+        [Space]
+        public TextMeshProUGUI[] LocalizedLabels;
+        public string[] LocalizedLabelKeys;
+        public TextMeshProUGUI[] LanguageToggleLabels;
 
         #endregion
 
@@ -73,8 +77,36 @@ namespace CentauriCore.Blackjack
         {
             BlackjackController = DealerController.GameController;
             Deck = BlackjackController.Deck;
+            ApplyLanguage(BlackjackController != null ? BlackjackController.Language : BlackjackLocalization.LANG_EN);
             
             SendCustomEventDelayedFrames(nameof(DelayedStart), 20);
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (LocalizedLabels != null && LocalizedLabelKeys != null)
+            {
+                int count = LocalizedLabels.Length < LocalizedLabelKeys.Length ? LocalizedLabels.Length : LocalizedLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (LocalizedLabels[i] != null)
+                    {
+                        LocalizedLabels[i].text = BlackjackLocalization.TranslateStaticText(LocalizedLabelKeys[i], lang);
+                    }
+                }
+            }
+
+            if (LanguageToggleLabels != null)
+            {
+                string toggleText = BlackjackLocalization.GetLanguageToggleButtonText(lang);
+                for (int i = 0; i < LanguageToggleLabels.Length; i++)
+                {
+                    if (LanguageToggleLabels[i] != null)
+                    {
+                        LanguageToggleLabels[i].text = toggleText;
+                    }
+                }
+            }
         }
 
         public void DelayedStart() // Delayed start helps ensure proper script initialization before they are disabled.

@@ -52,6 +52,7 @@ namespace CentauriCore.Blackjack
         [HideInInspector] public bool ImInThis;
         public PlayerUIController PlayerUI;
         public PlayerActionUI ActionUI;
+        public CutDeckVisual CutVisual;
         [Space]
         public TextMeshProUGUI PlayerName;
         [Space(20)] [Header("Chip Stuff")]
@@ -104,6 +105,21 @@ namespace CentauriCore.Blackjack
             {
                 ActionUI = GetComponentInChildren<PlayerActionUI>(true);
             }
+            if (CutVisual == null)
+            {
+                CutVisual = GetComponentInChildren<CutDeckVisual>(true);
+            }
+            if (BlackjackController != null)
+            {
+                ApplyLanguage(BlackjackController.Language);
+            }
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (PlayerUI != null) PlayerUI.ApplyLanguage(lang);
+            if (ActionUI != null) ActionUI.ApplyLanguage(lang);
+            if (CutVisual != null) CutVisual.ApplyLanguage(lang);
         }
 
         private void Update()

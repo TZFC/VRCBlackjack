@@ -864,5 +864,71 @@ namespace CentauriCore.Blackjack.Tests
         }
 
         #endregion
+
+        #region Localization Tests
+
+        [Test]
+        public void Localization_DefaultsToEnglish_AndTogglesCleanly()
+        {
+            Assert.AreEqual(0, BlackjackLocalization.LANG_EN);
+            Assert.AreEqual(1, BlackjackLocalization.LANG_ZH_CN);
+            Assert.IsFalse(BlackjackLocalization.IsChinese(BlackjackLocalization.LANG_EN));
+            Assert.IsTrue(BlackjackLocalization.IsChinese(BlackjackLocalization.LANG_ZH_CN));
+
+            Assert.AreEqual(BlackjackLocalization.LANG_ZH_CN, BlackjackLocalization.ToggleLanguage(BlackjackLocalization.LANG_EN));
+            Assert.AreEqual(BlackjackLocalization.LANG_EN, BlackjackLocalization.ToggleLanguage(BlackjackLocalization.LANG_ZH_CN));
+
+            Assert.AreEqual("简体中文", BlackjackLocalization.GetLanguageToggleButtonText(BlackjackLocalization.LANG_EN));
+            Assert.AreEqual("English", BlackjackLocalization.GetLanguageToggleButtonText(BlackjackLocalization.LANG_ZH_CN));
+        }
+
+        [Test]
+        public void Localization_TranslatesCoreBlackjackTerminologyToSimplifiedChinese()
+        {
+            int en = BlackjackLocalization.LANG_EN;
+            int zh = BlackjackLocalization.LANG_ZH_CN;
+
+            // Core table & player actions
+            Assert.AreEqual("Start Game", BlackjackLocalization.TranslateStaticText("Start Game", en));
+            Assert.AreEqual("开始游戏", BlackjackLocalization.TranslateStaticText("Start Game", zh));
+            Assert.AreEqual("要牌", BlackjackLocalization.TranslateStaticText("Hit Me", zh));
+            Assert.AreEqual("停牌", BlackjackLocalization.TranslateStaticText("Stand", zh));
+            Assert.AreEqual("加倍", BlackjackLocalization.TranslateStaticText("Double", zh));
+            Assert.AreEqual("分牌", BlackjackLocalization.TranslateStaticText("Split", zh));
+            Assert.AreEqual("投降", BlackjackLocalization.TranslateStaticText("Surrender", zh));
+            Assert.AreEqual("买保险", BlackjackLocalization.TranslateStaticText("Insurance", zh));
+            Assert.AreEqual("等额赔付", BlackjackLocalization.TranslateStaticText("Even Money", zh));
+            Assert.AreEqual("爆牌", BlackjackLocalization.TranslateStaticText("Bust", zh));
+            Assert.AreEqual("平局", BlackjackLocalization.TranslateStaticText("Draw", zh));
+
+            // Strategy wall cells & legends
+            Assert.AreEqual("H", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_HIT, en));
+            Assert.AreEqual("要", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_HIT, zh));
+            Assert.AreEqual("停", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_STAND, zh));
+            Assert.AreEqual("倍", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_DOUBLE, zh));
+            Assert.AreEqual("分", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_SPLIT_YES, zh));
+            Assert.AreEqual("不", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_SPLIT_NO, zh));
+            Assert.AreEqual("降", BlackjackLocalization.GetStrategyCellText(BlackjackStrategyAdvisor.CELL_SURRENDER, zh));
+
+            // Rules, counting, and dynamic strings
+            Assert.AreEqual("延迟投降", BlackjackLocalization.GetSurrenderValueText(BlackjackRuleConfig.SURRENDER_LATE, zh));
+            Assert.AreEqual("提前投降", BlackjackLocalization.GetSurrenderValueText(BlackjackRuleConfig.SURRENDER_EARLY, zh));
+            Assert.AreEqual("美式看牌", BlackjackLocalization.GetDealerPeekText(BlackjackRuleConfig.PEEK_AMERICAN, zh));
+            Assert.AreEqual("欧式不看牌", BlackjackLocalization.GetDealerPeekText(BlackjackRuleConfig.PEEK_ENHC, zh));
+            Assert.AreEqual("欧式仅输原注", BlackjackLocalization.GetDealerPeekText(BlackjackRuleConfig.PEEK_ENHC_OBO, zh));
+            Assert.AreEqual("流水数: +4", BlackjackLocalization.FormatRunningCount("+4", true, zh));
+            Assert.AreEqual("真数: +1.5", BlackjackLocalization.FormatTrueCount("+1.5", true, zh));
+            Assert.AreEqual("真数: 已隐藏", BlackjackLocalization.FormatTrueCount("+1.5", false, zh));
+            Assert.AreEqual("等额赔付", BlackjackLocalization.GetInsuranceOrEvenMoneyText(true, zh));
+            Assert.AreEqual("买保险", BlackjackLocalization.GetInsuranceOrEvenMoneyText(false, zh));
+
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            string zhShort = BlackjackLocalization.DescribeRulesShort(classic, zh);
+            Assert.IsTrue(zhShort.Contains("6副"));
+            Assert.IsTrue(zhShort.Contains("软17停"));
+            Assert.IsTrue(zhShort.Contains("美式看牌"));
+        }
+
+        #endregion
     }
 }

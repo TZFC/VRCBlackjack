@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -18,6 +18,7 @@ using System;
 using TMPro;
 using UdonSharp;
 using UnityEngine;
+using UnityEngine.UI;
 using VRC.SDKBase;
 using VRC.Udon;
 
@@ -42,6 +43,11 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI PlayerOwner;
         public TextMeshProUGUI NormalHelper;
         public TextMeshProUGUI SplitHelper;
+        [Space]
+        public TextMeshProUGUI[] LocalizedLabels;
+        public string[] LocalizedLabelKeys;
+        public Text[] LocalizedLegacyLabels;
+        public string[] LocalizedLegacyKeys;
 
         private bool isOwner;
         private bool isDealer;
@@ -52,6 +58,34 @@ namespace CentauriCore.Blackjack
         private void Start()
         {
             BlackjackController = PlayerController.BlackjackController;
+            ApplyLanguage(BlackjackController != null ? BlackjackController.Language : BlackjackLocalization.LANG_EN);
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (LocalizedLabels != null && LocalizedLabelKeys != null)
+            {
+                int count = LocalizedLabels.Length < LocalizedLabelKeys.Length ? LocalizedLabels.Length : LocalizedLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (LocalizedLabels[i] != null)
+                    {
+                        LocalizedLabels[i].text = BlackjackLocalization.TranslateStaticText(LocalizedLabelKeys[i], lang);
+                    }
+                }
+            }
+
+            if (LocalizedLegacyLabels != null && LocalizedLegacyKeys != null)
+            {
+                int legacyCount = LocalizedLegacyLabels.Length < LocalizedLegacyKeys.Length ? LocalizedLegacyLabels.Length : LocalizedLegacyKeys.Length;
+                for (int i = 0; i < legacyCount; i++)
+                {
+                    if (LocalizedLegacyLabels[i] != null)
+                    {
+                        LocalizedLegacyLabels[i].text = BlackjackLocalization.TranslateStaticText(LocalizedLegacyKeys[i], lang);
+                    }
+                }
+            }
         }
 
         public void Update()

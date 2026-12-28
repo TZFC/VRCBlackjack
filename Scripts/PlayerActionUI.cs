@@ -44,6 +44,8 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI InsuranceYesLabel;
         public TextMeshProUGUI PhaseStatusLabel;
         public TextMeshProUGUI HandsSummaryLabel;
+        public TextMeshProUGUI[] LocalizedLabels;
+        public string[] LocalizedLabelKeys;
 
         private const float BLINK_DURATION = 1.0f;
         private const float BLINK_HALF_PERIOD = 0.167f;
@@ -60,6 +62,25 @@ namespace CentauriCore.Blackjack
 
         private void Start()
         {
+            int lang = (PlayerController != null && PlayerController.BlackjackController != null)
+                ? PlayerController.BlackjackController.Language
+                : BlackjackLocalization.LANG_EN;
+            ApplyLanguage(lang);
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (LocalizedLabels != null && LocalizedLabelKeys != null)
+            {
+                int count = LocalizedLabels.Length < LocalizedLabelKeys.Length ? LocalizedLabels.Length : LocalizedLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (LocalizedLabels[i] != null)
+                    {
+                        LocalizedLabels[i].text = BlackjackLocalization.TranslateStaticText(LocalizedLabelKeys[i], lang);
+                    }
+                }
+            }
             RefreshView();
         }
 
@@ -297,32 +318,31 @@ namespace CentauriCore.Blackjack
                 InsuranceNoButton.interactable = isInsurancePhase && canInsDecision;
             }
 
+            int lang = ctrl.Language;
+
             if (InsuranceYesLabel != null && canInsDecision)
             {
                 int seat = PlayerController.PlayerNum;
                 int[] h0Cards = ctrl.GetSeatCardsCopy(seat, 0);
                 int h0Count = ctrl.SeatHandCardCounts[seat * BlackjackRulesEngine.MAX_HANDS];
                 bool isBj = BlackjackRulesEngine.IsNaturalBlackjack(h0Cards, 0, h0Count, false, ctrl.GetActiveRules());
-                InsuranceYesLabel.text = isBj ? "Even Money" : "Insurance";
+                InsuranceYesLabel.text = BlackjackLocalization.GetInsuranceOrEvenMoneyText(isBj, lang);
             }
 
             if (PhaseStatusLabel != null)
             {
-                if (isCutPhase) PhaseStatusLabel.text = isMyCut ? "Cut the Deck to Start" : "Waiting for Deck Cut...";
-                else if (isEarlySurrenderPhase) PhaseStatusLabel.text = "Early Surrender?";
-                else if (isInsurancePhase) PhaseStatusLabel.text = "Dealer Ace: Insurance?";
+                if (isCutPhase) PhaseStatusLabel.text = BlackjackLocalization.FormatPhaseStatusCut(isMyCut, lang);
+                else if (isEarlySurrenderPhase) PhaseStatusLabel.text = BlackjackLocalization.GetPhaseStatusEarlySurrender(lang);
+                else if (isInsurancePhase) PhaseStatusLabel.text = BlackjackLocalization.GetPhaseStatusInsurance(lang);
                 else if (phase == Controller.PHASE_PLAYER_TURNS)
                 {
-                    if (PlayerController.myTurn)
-                    {
-                        PhaseStatusLabel.text = "Hand " + (PlayerController.GetCurrentHandIndex() + 1).ToString() + "/" + PlayerController.GetActiveHandCount().ToString() + " Turn";
-                    }
-                    else
-                    {
-                        PhaseStatusLabel.text = "Waiting...";
-                    }
+                    PhaseStatusLabel.text = BlackjackLocalization.FormatPhaseStatusPlayerTurn(
+                        PlayerController.myTurn,
+                        PlayerController.GetCurrentHandIndex() + 1,
+                        PlayerController.GetActiveHandCount(),
+                        lang);
                 }
-                else if (phase == Controller.PHASE_DEALER_TURN) PhaseStatusLabel.text = "Dealer Playing...";
+                else if (phase == Controller.PHASE_DEALER_TURN) PhaseStatusLabel.text = BlackjackLocalization.GetPhaseStatusDealerTurn(lang);
                 else PhaseStatusLabel.text = "";
             }
 
@@ -341,13 +361,15 @@ namespace CentauriCore.Blackjack
                     int flags = ctrl.SeatHandFlags[slot];
 
                     if (h > 0) summary += " | ";
-                    string marker = (ctrl.RoundPhase == Controller.PHASE_PLAYER_TURNS && h == curHand && PlayerController.myTurn) ? "*" : "";
-                    string state = "";
-                    if ((flags & Controller.HAND_FLAG_SURRENDERED) != 0) state = " SURR";
-                    else if (total > 21) state = " BUST";
-                    else if ((flags & Controller.HAND_FLAG_DOUBLED) != 0) state = " 2x";
-
-                    summary += marker + "H" + (h + 1).ToString() + ":" + total.ToString() + state;
+                    bool activeMarker = ctrl.RoundPhase == Controller.PHASE_PLAYER_TURNS && h == curHand && PlayerController.myTurn;
+                    summary += BlackjackLocalization.FormatHandSummaryEntry(
+                        h + 1,
+                        total,
+                        activeMarker,
+                        (flags & Controller.HAND_FLAG_SURRENDERED) != 0,
+                        total > 21,
+                        (flags & Controller.HAND_FLAG_DOUBLED) != 0,
+                        lang);
                 }
                 HandsSummaryLabel.text = summary;
             }

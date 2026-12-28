@@ -71,6 +71,10 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI ToggleButtonLabel;
         public CanvasGroup ToggleButtonCanvasGroup;
 
+        [Header("Localization")]
+        public TextMeshProUGUI[] LocalizedLabels;
+        public string[] LocalizedLabelKeys;
+
         private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
 
         // Strictly local to each player; default OFF.
@@ -91,6 +95,28 @@ namespace CentauriCore.Blackjack
             }
             BoxCollider bc = GetComponent<BoxCollider>();
             if (bc != null) bc.isTrigger = true;
+            ApplyLanguage(GetCurrentLanguage());
+        }
+
+        private int GetCurrentLanguage()
+        {
+            return GameController != null ? GameController.Language : BlackjackLocalization.LANG_EN;
+        }
+
+        public void ApplyLanguage(int lang)
+        {
+            if (LocalizedLabels != null && LocalizedLabelKeys != null)
+            {
+                int count = LocalizedLabels.Length < LocalizedLabelKeys.Length ? LocalizedLabels.Length : LocalizedLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (LocalizedLabels[i] != null)
+                    {
+                        LocalizedLabels[i].text = BlackjackLocalization.TranslateStaticText(LocalizedLabelKeys[i], lang);
+                    }
+                }
+            }
+
             ApplyVisibility();
             if (_visible) RefreshView();
         }
@@ -123,7 +149,7 @@ namespace CentauriCore.Blackjack
             }
             if (ToggleButtonLabel != null)
             {
-                ToggleButtonLabel.text = _visible ? "HIDE RULES PANEL" : "SHOW RULES PANEL";
+                ToggleButtonLabel.text = BlackjackLocalization.GetRulesToggleText(_visible, GetCurrentLanguage());
             }
             ApplyToggleButtonAlpha(_visible);
         }
@@ -160,6 +186,7 @@ namespace CentauriCore.Blackjack
         {
             if (RulesManager == null) return;
             int[] rules = RulesManager.GetRules();
+            int lang = GetCurrentLanguage();
 
             bool isOwner = GameController == null || Networking.IsOwner(GameController.gameObject);
             bool inHand = GameController != null && (GameController.localGameActive || GameController.GameActive);
@@ -167,46 +194,38 @@ namespace CentauriCore.Blackjack
 
             if (ActivePresetLabel != null)
             {
-                ActivePresetLabel.text = "Active: " + RulesManager.ActivePresetName;
+                ActivePresetLabel.text = BlackjackLocalization.FormatActivePreset(RulesManager.ActivePresetName, lang);
             }
             if (SummaryLabel != null)
             {
-                SummaryLabel.text = BlackjackRuleConfig.DescribeRulesShort(rules);
+                SummaryLabel.text = BlackjackLocalization.DescribeRulesShort(rules, lang);
             }
             if (ShoeStatusLabel != null && Deck != null)
             {
-                int rem = Deck.GetCardsRemaining();
-                int tot = Deck.GetTotalShoeCards();
-                string shoeInfo = "Shoe: " + rem.ToString() + "/" + tot.ToString();
-                if (Deck.ShoeNeedsCut) shoeInfo += " (Needs Cut)";
-                else if (Deck.ShoeWasBurned) shoeInfo += " (Burned 1)";
-                ShoeStatusLabel.text = shoeInfo;
+                ShoeStatusLabel.text = BlackjackLocalization.FormatShoeStatus(Deck.GetCardsRemaining(), Deck.GetTotalShoeCards(), Deck.ShoeNeedsCut, Deck.ShoeWasBurned, lang);
             }
 
             if (SelectedPresetLabel != null)
             {
-                SelectedPresetLabel.text = RulesManager.GetSelectedPresetName();
+                SelectedPresetLabel.text = BlackjackLocalization.FormatPresetDisplayName(RulesManager.GetSelectedPresetName(), lang);
             }
             if (StatusMessageLabel != null)
             {
-                StatusMessageLabel.text = RulesManager.GetStatusMessage();
+                StatusMessageLabel.text = RulesManager.GetStatusMessage(lang);
             }
 
             if (Soft17Value != null)
-                Soft17Value.text = rules[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17] != 0 ? "H17 (Hit)" : "S17 (Stand)";
+                Soft17Value.text = BlackjackLocalization.GetSoft17ValueText(rules[BlackjackRuleConfig.RULE_DEALER_HITS_SOFT_17] != 0, lang);
             if (ResplitAcesValue != null)
-                ResplitAcesValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES] != 0 ? "ON" : "OFF";
+                ResplitAcesValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_RESPLIT_ACES] != 0, lang);
             if (DoubleSplitAcesValue != null)
-                DoubleSplitAcesValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT_ACES] != 0 ? "ON" : "OFF";
+                DoubleSplitAcesValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT_ACES] != 0, lang);
             if (HitSplitAcesValue != null)
-                HitSplitAcesValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_HIT_AFTER_SPLIT_ACES] != 0 ? "ON" : "OFF";
+                HitSplitAcesValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_HIT_AFTER_SPLIT_ACES] != 0, lang);
 
             if (SurrenderValue != null)
             {
-                int s = rules[BlackjackRuleConfig.RULE_SURRENDER];
-                if (s == BlackjackRuleConfig.SURRENDER_NONE) SurrenderValue.text = "None";
-                else if (s == BlackjackRuleConfig.SURRENDER_LATE) SurrenderValue.text = "Late";
-                else SurrenderValue.text = "Early";
+                SurrenderValue.text = BlackjackLocalization.GetSurrenderValueText(rules[BlackjackRuleConfig.RULE_SURRENDER], lang);
             }
 
             if (BlackjackPayoutValue != null)
@@ -215,58 +234,51 @@ namespace CentauriCore.Blackjack
             }
             if (SuitedBlackjackValue != null)
             {
-                SuitedBlackjackValue.text = rules[BlackjackRuleConfig.RULE_SUITED_BJ_PAYS_2_TO_1] != 0 ? "2:1" : "Normal";
+                SuitedBlackjackValue.text = BlackjackLocalization.GetSuitedBjValueText(rules[BlackjackRuleConfig.RULE_SUITED_BJ_PAYS_2_TO_1] != 0, lang);
             }
             if (DoubleAfterSplitValue != null)
             {
-                DoubleAfterSplitValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT] != 0 ? "ON" : "OFF";
+                DoubleAfterSplitValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_DOUBLE_AFTER_SPLIT] != 0, lang);
             }
             if (DoubleRestrictionValue != null)
             {
-                int d = rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION];
-                if (d == BlackjackRuleConfig.DOUBLE_ANY_TWO) DoubleRestrictionValue.text = "Any 2";
-                else if (d == BlackjackRuleConfig.DOUBLE_9_10_11) DoubleRestrictionValue.text = "9/10/11";
-                else if (d == BlackjackRuleConfig.DOUBLE_10_11) DoubleRestrictionValue.text = "10/11";
-                else DoubleRestrictionValue.text = "Any #";
+                DoubleRestrictionValue.text = BlackjackLocalization.GetDoubleRestrictionText(rules[BlackjackRuleConfig.RULE_DOUBLE_RESTRICTION], lang);
             }
             if (MaxSplitHandsValue != null)
             {
-                MaxSplitHandsValue.text = rules[BlackjackRuleConfig.RULE_MAX_SPLIT_HANDS].ToString() + " Hands";
+                MaxSplitHandsValue.text = BlackjackLocalization.FormatMaxSplitHands(rules[BlackjackRuleConfig.RULE_MAX_SPLIT_HANDS], lang);
             }
             if (SplitMatchValue != null)
             {
-                SplitMatchValue.text = rules[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] != 0 ? "Exact Rank" : "Any 10-Val";
+                SplitMatchValue.text = BlackjackLocalization.GetSplitMatchText(rules[BlackjackRuleConfig.RULE_SPLIT_EXACT_RANK_ONLY] != 0, lang);
             }
             if (DealerPeekValue != null)
             {
-                int p = rules[BlackjackRuleConfig.RULE_DEALER_PEEK];
-                if (p == BlackjackRuleConfig.PEEK_AMERICAN) DealerPeekValue.text = "American Peek";
-                else if (p == BlackjackRuleConfig.PEEK_ENHC) DealerPeekValue.text = "ENHC";
-                else DealerPeekValue.text = "ENHC (OBO)";
+                DealerPeekValue.text = BlackjackLocalization.GetDealerPeekText(rules[BlackjackRuleConfig.RULE_DEALER_PEEK], lang);
             }
             if (InsuranceValue != null)
             {
-                InsuranceValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] != 0 ? "ON" : "OFF";
+                InsuranceValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] != 0, lang);
             }
             if (FiveCardCharlieValue != null)
             {
-                FiveCardCharlieValue.text = rules[BlackjackRuleConfig.RULE_FIVE_CARD_CHARLIE] != 0 ? "ON" : "OFF";
+                FiveCardCharlieValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_FIVE_CARD_CHARLIE] != 0, lang);
             }
             if (Split21IsBjValue != null)
             {
-                Split21IsBjValue.text = rules[BlackjackRuleConfig.RULE_SPLIT_21_IS_BLACKJACK] != 0 ? "Natural BJ" : "21 Only";
+                Split21IsBjValue.text = BlackjackLocalization.GetSplit21IsBjText(rules[BlackjackRuleConfig.RULE_SPLIT_21_IS_BLACKJACK] != 0, lang);
             }
             if (SurrenderAfterSplitValue != null)
             {
-                SurrenderAfterSplitValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_AFTER_SPLIT] != 0 ? "ON" : "OFF";
+                SurrenderAfterSplitValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_AFTER_SPLIT] != 0, lang);
             }
             if (SurrenderVsAceValue != null)
             {
-                SurrenderVsAceValue.text = rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_VS_ACE] != 0 ? "ON" : "OFF";
+                SurrenderVsAceValue.text = BlackjackLocalization.GetOnOffText(rules[BlackjackRuleConfig.RULE_ALLOW_SURRENDER_VS_ACE] != 0, lang);
             }
             if (DeckCountValue != null)
             {
-                DeckCountValue.text = rules[BlackjackRuleConfig.RULE_DECK_COUNT].ToString() + " Decks";
+                DeckCountValue.text = BlackjackLocalization.FormatDeckCount(rules[BlackjackRuleConfig.RULE_DECK_COUNT], lang);
             }
             if (PenetrationValue != null)
             {
