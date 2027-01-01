@@ -63,6 +63,10 @@ namespace CentauriCore.Blackjack
         public GameObject DealerValuesCanvas;
         public TextMeshProUGUI DealerValues;
 
+        [Header("Localized Static Labels (Optional)")]
+        public TextMeshProUGUI[] StaticLabels;
+        public string[] StaticLabelKeys;
+
         #endregion
 
         private bool isOwner;
@@ -70,6 +74,25 @@ namespace CentauriCore.Blackjack
         private bool autoFullyOff;
         private int _manualCanvasGen;
         private int _scheduledManualCanvasGen;
+        private int _lastLang = -1;
+
+        public void RefreshLanguage()
+        {
+            if (BlackjackController == null) return;
+            int lang = BlackjackController.GetLocalLanguage();
+            _lastLang = lang;
+            if (StaticLabels != null && StaticLabelKeys != null)
+            {
+                int count = StaticLabels.Length < StaticLabelKeys.Length ? StaticLabels.Length : StaticLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (StaticLabels[i] != null)
+                    {
+                        StaticLabels[i].text = BlackjackLocalization.TranslateStaticText(StaticLabelKeys[i], lang);
+                    }
+                }
+            }
+        }
 
 
         private void Start()
@@ -135,6 +158,10 @@ namespace CentauriCore.Blackjack
         public void Update()
         {
             isOwner = Networking.IsOwner(BlackjackController.gameObject);
+            if (BlackjackController != null && BlackjackController.GetLocalLanguage() != _lastLang)
+            {
+                RefreshLanguage();
+            }
 
             if (Running)
             {

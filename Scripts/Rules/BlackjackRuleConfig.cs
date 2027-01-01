@@ -41,8 +41,9 @@ namespace CentauriCore.Blackjack
         public const int RULE_ALLOW_SURRENDER_VS_ACE = 16;   // 0=No, 1=Yes
         public const int RULE_DECK_COUNT = 17;               // 1..8
         public const int RULE_PENETRATION_PERCENT = 18;      // 50..90
+        public const int RULE_THINKING_TIMEOUT = 19;         // 0=Off, or 10/15/20/30/45/60/90/120s
 
-        public const int RULE_COUNT = 19;
+        public const int RULE_COUNT = 20;
 
         public const int SURRENDER_NONE = 0;
         public const int SURRENDER_LATE = 1;
@@ -99,6 +100,7 @@ namespace CentauriCore.Blackjack
             rules[RULE_ALLOW_SURRENDER_VS_ACE] = 1;
             rules[RULE_DECK_COUNT] = 6;
             rules[RULE_PENETRATION_PERCENT] = 75;
+            rules[RULE_THINKING_TIMEOUT] = (int)DEFAULT_PLAYER_TURN_TIMEOUT_SECONDS;
             return rules;
         }
 
@@ -209,7 +211,60 @@ namespace CentauriCore.Blackjack
             if (pen > 90) pen = 90;
             rules[RULE_PENETRATION_PERCENT] = pen;
 
+            rules[RULE_THINKING_TIMEOUT] = SanitizeThinkingTimeout(rules[RULE_THINKING_TIMEOUT]);
+
             return rules;
+        }
+
+        public static int[] GetThinkingTimeoutSteps()
+        {
+            return new int[] { 0, 10, 15, 20, 30, 45, 60, 90, 120 };
+        }
+
+        public static int SanitizeThinkingTimeout(int seconds)
+        {
+            if (seconds <= 0) return 0;
+            int[] steps = GetThinkingTimeoutSteps();
+            int best = steps[1];
+            int bestDiff = seconds > best ? seconds - best : best - seconds;
+            for (int i = 2; i < steps.Length; i++)
+            {
+                int d = seconds > steps[i] ? seconds - steps[i] : steps[i] - seconds;
+                if (d < bestDiff)
+                {
+                    bestDiff = d;
+                    best = steps[i];
+                }
+            }
+            return best;
+        }
+
+        public static int NextThinkingTimeout(int current)
+        {
+            int clean = SanitizeThinkingTimeout(current);
+            int[] steps = GetThinkingTimeoutSteps();
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (steps[i] == clean)
+                {
+                    return steps[(i + 1) % steps.Length];
+                }
+            }
+            return (int)DEFAULT_PLAYER_TURN_TIMEOUT_SECONDS;
+        }
+
+        public static int PrevThinkingTimeout(int current)
+        {
+            int clean = SanitizeThinkingTimeout(current);
+            int[] steps = GetThinkingTimeoutSteps();
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (steps[i] == clean)
+                {
+                    return steps[(i - 1 + steps.Length) % steps.Length];
+                }
+            }
+            return (int)DEFAULT_PLAYER_TURN_TIMEOUT_SECONDS;
         }
 
         public static string SerializeRules(int[] rules)

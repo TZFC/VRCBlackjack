@@ -26,6 +26,8 @@ namespace CentauriCore.Blackjack
         public const int MAX_SEATS = 7;
 
         public bool UseChipSystem;
+        public bool AllowNegativeBank = true;
+        public UdonSharpBehaviour ExternalWalletBridge;
         public Controller[] BlackjackTables;
         [Space(20)]
         public int CurrentChipCount;
@@ -42,6 +44,33 @@ namespace CentauriCore.Blackjack
         // Indexed per (tableIndex, seatIndex) as flat array of size tableCount * MAX_SEATS.
         [HideInInspector] public int CurrentChipHalfUnits;
         [HideInInspector] public int[] CurrentBetHalfUnits;
+        private int _localHalfRemainder = 0;
+
+        private const int MIN_HALF_CHIPS = -200000000;
+        private const int MAX_HALF_CHIPS = 200000000;
+
+        private bool HasExternalWallet()
+        {
+            if (ExternalWalletBridge == null) return false;
+            object flag = ExternalWalletBridge.GetProgramVariable("BridgeHasWallet");
+            return flag != null && (bool)flag;
+        }
+
+        private void SyncFromExternalWallet()
+        {
+            if (!HasExternalWallet()) return;
+            ExternalWalletBridge.SendCustomEvent("_SyncWalletFromBridge");
+            object balObj = ExternalWalletBridge.GetProgramVariable("BridgeBalance");
+            if (balObj != null)
+            {
+                int whole = (int)balObj;
+                long combined = (long)whole * 2L + _localHalfRemainder;
+                if (combined < MIN_HALF_CHIPS) combined = MIN_HALF_CHIPS;
+                if (combined > MAX_HALF_CHIPS) combined = MAX_HALF_CHIPS;
+                CurrentChipHalfUnits = (int)combined;
+                CurrentChipCount = whole;
+            }
+        }
 
         private void Start()
         {
@@ -60,7 +89,11 @@ namespace CentauriCore.Blackjack
             {
                 CurrentBetHalfUnits = new int[expectedSlots];
             }
-            if (CurrentChipHalfUnits == 0 && CurrentChipCount == 0 && StartingChips > 0)
+            if (HasExternalWallet())
+            {
+                SyncFromExternalWallet();
+            }
+            else if (CurrentChipHalfUnits == 0 && CurrentChipCount == 0 && StartingChips > 0)
             {
                 CurrentChipHalfUnits = StartingChips * 2;
                 CurrentChipCount = StartingChips;
@@ -81,11 +114,23 @@ namespace CentauriCore.Blackjack
             {
                 Audio.transform.position = Networking.LocalPlayer.GetPosition();
             }
+            if (HasExternalWallet())
+            {
+                SyncFromExternalWallet();
+            }
         }
 
         private void SyncWholeChipDisplay()
         {
-            CurrentChipCount = CurrentChipHalfUnits / 2;
+            if (HasExternalWallet())
+            {
+                object balObj = ExternalWalletBridge.GetProgramVariable("BridgeBalance");
+                if (balObj != null) CurrentChipCount = (int)balObj;
+            }
+            else
+            {
+                CurrentChipCount = CurrentChipHalfUnits / 2;
+            }
             if (CurrentBet != null && CurrentBetHalfUnits != null)
             {
                 for (int t = 0; t < CurrentBet.Length; t++)
@@ -122,23 +167,51 @@ namespace CentauriCore.Blackjack
         {
             EnsureInitialized();
             int available = CurrentChipHalfUnits - GetTotalCommittedHalfUnits();
-            return available < 0 ? 0 : available;
+            if (!AllowNegativeBank && available < 0) return 0;
+            return available;
         }
 
         public void AddHalfChips(int halfUnits)
         {
             EnsureInitialized();
-            CurrentChipHalfUnits += halfUnits;
-            if (CurrentChipHalfUnits < 0) CurrentChipHalfUnits = 0;
+            if (HasExternalWallet())
+            {
+                int totalHalf = _localHalfRemainder + halfUnits;
+                int wholeDelta;
+                if (totalHalf >= 0)
+                {
+                    wholeDelta = totalHalf / 2;
+                    _localHalfRemainder = totalHalf % 2;
+                }
+                else
+                {
+                    // Floor division toward negative infinity so remainder stays 0 or +1
+                    wholeDelta = -((-totalHalf + 1) / 2);
+                    _localHalfRemainder = totalHalf - wholeDelta * 2;
+                }
+                if (wholeDelta != 0)
+                {
+                    ExternalWalletBridge.SetProgramVariable("BridgeDelta", wholeDelta);
+                    ExternalWalletBridge.SendCustomEvent("_CommitDeltaToBridge");
+                }
+                long next = (long)CurrentChipHalfUnits + halfUnits;
+                if (next < MIN_HALF_CHIPS) next = MIN_HALF_CHIPS;
+                if (next > MAX_HALF_CHIPS) next = MAX_HALF_CHIPS;
+                CurrentChipHalfUnits = (int)next;
+                SyncWholeChipDisplay();
+                return;
+            }
+            long val = (long)CurrentChipHalfUnits + halfUnits;
+            if (!AllowNegativeBank && val < 0) val = 0;
+            if (val < MIN_HALF_CHIPS) val = MIN_HALF_CHIPS;
+            if (val > MAX_HALF_CHIPS) val = MAX_HALF_CHIPS;
+            CurrentChipHalfUnits = (int)val;
             SyncWholeChipDisplay();
         }
 
         public void RemoveHalfChips(int halfUnits)
         {
-            EnsureInitialized();
-            CurrentChipHalfUnits -= halfUnits;
-            if (CurrentChipHalfUnits < 0) CurrentChipHalfUnits = 0;
-            SyncWholeChipDisplay();
+            AddHalfChips(-halfUnits);
         }
 
         public void AddChips(int value)
@@ -156,7 +229,13 @@ namespace CentauriCore.Blackjack
         public void ResetChips()
         {
             EnsureInitialized();
+            if (HasExternalWallet())
+            {
+                SyncFromExternalWallet();
+                return;
+            }
             CurrentChipHalfUnits = StartingChips * 2;
+            _localHalfRemainder = 0;
             for (int i = 0; i < CurrentBetHalfUnits.Length; i++)
             {
                 CurrentBetHalfUnits[i] = 0;
@@ -166,6 +245,7 @@ namespace CentauriCore.Blackjack
 
         public bool CanAffordAdditionalHalfChips(int extraHalfUnits)
         {
+            if (AllowNegativeBank) return true;
             return GetAvailableHalfChips() >= extraHalfUnits;
         }
 

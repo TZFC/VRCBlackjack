@@ -960,6 +960,66 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_INSURANCE_YES, BlackjackStrategyAdvisor.GetBestInsuranceAction(classic, 3.0f));
         }
 
+        [Test]
+        public void ThinkingTimeout_DefaultSanitizeCycleAndBackwardCompatDeserialize()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+            int[] vegas = BlackjackRuleConfig.CreateVegasRules();
+            Assert.AreEqual(20, BlackjackRuleConfig.RULE_COUNT);
+            Assert.AreEqual(30, classic[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+            Assert.AreEqual(30, vegas[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+
+            Assert.AreEqual(0, BlackjackRuleConfig.SanitizeThinkingTimeout(0));
+            Assert.AreEqual(0, BlackjackRuleConfig.SanitizeThinkingTimeout(-5));
+            Assert.AreEqual(10, BlackjackRuleConfig.SanitizeThinkingTimeout(8));
+            Assert.AreEqual(15, BlackjackRuleConfig.SanitizeThinkingTimeout(14));
+            Assert.AreEqual(120, BlackjackRuleConfig.SanitizeThinkingTimeout(999));
+
+            Assert.AreEqual(45, BlackjackRuleConfig.NextThinkingTimeout(30));
+            Assert.AreEqual(0, BlackjackRuleConfig.NextThinkingTimeout(120));
+            Assert.AreEqual(10, BlackjackRuleConfig.NextThinkingTimeout(0));
+            Assert.AreEqual(20, BlackjackRuleConfig.PrevThinkingTimeout(30));
+            Assert.AreEqual(120, BlackjackRuleConfig.PrevThinkingTimeout(0));
+
+            // Older 19-value preset string must deserialize cleanly with default 30s timeout
+            string legacy19 = "v1:0,1,1,1,1,0,0,1,0,4,0,0,1,0,0,0,1,6,75";
+            int[] parsedLegacy = BlackjackRuleConfig.DeserializeRules(legacy19);
+            Assert.AreEqual(30, parsedLegacy[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+            Assert.AreEqual(6, parsedLegacy[BlackjackRuleConfig.RULE_DECK_COUNT]);
+        }
+
+        [Test]
+        public void Localization_FourLanguages_AllKeysAndCodes()
+        {
+            Assert.AreEqual(BlackjackLocalization.LANG_EN, BlackjackLocalization.ResolveLanguageFromCode("en-US"));
+            Assert.AreEqual(BlackjackLocalization.LANG_ZH_CN, BlackjackLocalization.ResolveLanguageFromCode("zh-CN"));
+            Assert.AreEqual(BlackjackLocalization.LANG_ZH_CN, BlackjackLocalization.ResolveLanguageFromCode("zh-Hans"));
+            Assert.AreEqual(BlackjackLocalization.LANG_JA, BlackjackLocalization.ResolveLanguageFromCode("ja-JP"));
+            Assert.AreEqual(BlackjackLocalization.LANG_KO, BlackjackLocalization.ResolveLanguageFromCode("ko-KR"));
+
+            string[] keys = {
+                "Hit Me", "Stand", "Double", "Split", "Surrender", "Insurance", "Even Money",
+                "SHOE & COUNT", "Thinking Timeout", "BLACKJACK RULES & PRESETS",
+                "BASIC STRATEGY & COUNT DEVIATIONS", "H = Hit", "S = Stand", "D = Double"
+            };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string en = BlackjackLocalization.TranslateStaticText(keys[i], BlackjackLocalization.LANG_EN);
+                string zh = BlackjackLocalization.TranslateStaticText(keys[i], BlackjackLocalization.LANG_ZH_CN);
+                string ja = BlackjackLocalization.TranslateStaticText(keys[i], BlackjackLocalization.LANG_JA);
+                string ko = BlackjackLocalization.TranslateStaticText(keys[i], BlackjackLocalization.LANG_KO);
+                Assert.IsFalse(string.IsNullOrEmpty(en), $"EN empty for {keys[i]}");
+                Assert.IsFalse(string.IsNullOrEmpty(zh) || zh == en, $"ZH missing for {keys[i]}");
+                Assert.IsFalse(string.IsNullOrEmpty(ja) || ja == en, $"JA missing for {keys[i]}");
+                Assert.IsFalse(string.IsNullOrEmpty(ko) || ko == en, $"KO missing for {keys[i]}");
+            }
+
+            Assert.AreEqual("Off", BlackjackLocalization.FormatTimeout(0, BlackjackLocalization.LANG_EN));
+            Assert.AreEqual("不限时", BlackjackLocalization.FormatTimeout(0, BlackjackLocalization.LANG_ZH_CN));
+            Assert.AreEqual("なし", BlackjackLocalization.FormatTimeout(0, BlackjackLocalization.LANG_JA));
+            Assert.AreEqual("해제", BlackjackLocalization.FormatTimeout(0, BlackjackLocalization.LANG_KO));
+        }
+
         #endregion
     }
 }

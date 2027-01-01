@@ -91,11 +91,17 @@ namespace CentauriCore.Blackjack
         public float OwnerHeartbeatIntervalSeconds = BlackjackRuleConfig.DEFAULT_OWNER_HEARTBEAT_INTERVAL_SECONDS;
         public float OwnerHeartbeatStaleSeconds = BlackjackRuleConfig.DEFAULT_OWNER_HEARTBEAT_STALE_SECONDS;
 
+        [Header("Optional External World Hooks")]
+        public UdonSharpBehaviour OccupancyGuard;
+        public CountIndicatorUI CountIndicator;
+        public StrategyWallUI StrategyWall;
+
         // Authoritative round & multi-hand state synced by Table Owner
         [UdonSynced] public int RoundId = 0;
         [UdonSynced] public int RoundPhase = PHASE_IDLE;
         [UdonSynced] public int CutterSeatIndex = -1;
         [UdonSynced] public double PhaseDeadlineServerTime = 0.0;
+        [UdonSynced] public double[] SeatTurnDeadlineServerTime = new double[MAX_SEATS];
         [UdonSynced] public double OwnerHeartbeatServerTime = 0.0;
         [UdonSynced] public int[] SeatHandCards = new int[MAX_SEATS * CARDS_PER_SEAT];
         [UdonSynced] public int[] SeatHandCardCounts = new int[MAX_SEATS * BlackjackRulesEngine.MAX_HANDS];
@@ -131,6 +137,10 @@ namespace CentauriCore.Blackjack
         private int _pendingDealerTurnGen = 0;
         private bool _waitingForDealerTurnDelay = false;
         private float _nextHeartbeatTime = 0f;
+        private int _localLanguage = 0;
+        private bool _hasExternalLanguage = false;
+        private string _localNotice = "";
+        private float _localNoticeUntil = 0f;
 
         private void Start()
         {
@@ -215,6 +225,10 @@ namespace CentauriCore.Blackjack
             {
                 SeatSatOut = new bool[MAX_SEATS];
             }
+            if (SeatTurnDeadlineServerTime == null || SeatTurnDeadlineServerTime.Length != MAX_SEATS)
+            {
+                SeatTurnDeadlineServerTime = new double[MAX_SEATS];
+            }
             if (SettledDealerCards == null || SettledDealerCards.Length != 11)
             {
                 SettledDealerCards = new int[11];
@@ -237,6 +251,113 @@ namespace CentauriCore.Blackjack
                 return RulesManager.GetRules();
             }
             return BlackjackRuleConfig.CreateClassicRules();
+        }
+
+        public float GetConfiguredThinkingTimeoutSeconds()
+        {
+            int[] rules = GetActiveRules();
+            if (rules != null && rules.Length > BlackjackRuleConfig.RULE_THINKING_TIMEOUT)
+            {
+                return rules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT];
+            }
+            return PlayerTurnTimeoutSeconds;
+        }
+
+        public void SetLocalLanguage(int lang)
+        {
+            int clamped = BlackjackLocalization.ClampLanguage(lang);
+            _hasExternalLanguage = true;
+            if (_localLanguage == clamped) return;
+            _localLanguage = clamped;
+            RefreshAllLocalizedUI();
+        }
+
+        public int GetLocalLanguage()
+        {
+            if (_hasExternalLanguage) return _localLanguage;
+            VRCPlayerApi lp = Networking.LocalPlayer;
+            string code = lp != null ? lp.GetPlayerTag("hez.ui.language") : "";
+            if (string.IsNullOrEmpty(code)) code = VRCPlayerApi.GetCurrentLanguage();
+            return BlackjackLocalization.ResolveLanguageFromCode(code);
+        }
+
+        public void RefreshAllLocalizedUI()
+        {
+            if (RulesManager != null && RulesManager.RulesUI != null)
+                RulesManager.RulesUI.RefreshView();
+            if (CountIndicator != null)
+                CountIndicator.RefreshDisplay(true);
+            if (StrategyWall != null)
+                StrategyWall.RefreshChart(true);
+            if (Dealer != null && Dealer.DealerUI != null)
+                Dealer.DealerUI.RefreshLanguage();
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length; i++)
+                {
+                    if (Players[i] == null) continue;
+                    if (Players[i].PlayerUI != null) Players[i].PlayerUI.RefreshLanguage();
+                    if (Players[i].ActionUI != null) Players[i].ActionUI.RefreshView();
+                    CutDeckVisual cut = Players[i].GetComponentInChildren<CutDeckVisual>(true);
+                    if (cut != null) cut.RefreshVisual(true);
+                }
+            }
+        }
+
+        public bool CanLocalPlayerEnter()
+        {
+            if (OccupancyGuard == null) return true;
+            VRCPlayerApi lp = Networking.LocalPlayer;
+            if (lp == null) return true;
+            OccupancyGuard.SetProgramVariable("CheckPlayerId", lp.playerId);
+            OccupancyGuard.SetProgramVariable("CheckGameId", 1);
+            OccupancyGuard.SendCustomEvent("_CanEnterGame");
+            object result = OccupancyGuard.GetProgramVariable("CanEnterResult");
+            if (result != null) return (bool)result;
+            return true;
+        }
+
+        public void ShowLocalNotice(string msg, float durationSeconds)
+        {
+            _localNotice = msg != null ? msg : "";
+            _localNoticeUntil = Time.unscaledTime + durationSeconds;
+        }
+
+        public string GetLocalNotice()
+        {
+            if (string.IsNullOrEmpty(_localNotice) || Time.unscaledTime >= _localNoticeUntil) return "";
+            return _localNotice;
+        }
+
+        public void CheckEmptyTableAndReset()
+        {
+            if (!Networking.IsOwner(gameObject) || _isResetting) return;
+            bool anyActive = false;
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Length && i < MAX_SEATS; i++)
+                {
+                    if (Players[i] != null && Players[i].IsActive)
+                    {
+                        anyActive = true;
+                        break;
+                    }
+                }
+            }
+            if (anyActive) return;
+            bool dirtyState = GameActive || RoundPhase != PHASE_IDLE || (Deck != null && Deck.ShoeDrawIndex > 0);
+            if (!dirtyState) return;
+            if (Deck != null) Deck.ForceReshuffleShoe();
+            ResetTable();
+            SendCustomNetworkEvent(NetworkEventTarget.All, nameof(ResetTable));
+        }
+
+        public override void OnPlayerLeft(VRCPlayerApi player)
+        {
+            if (Networking.IsOwner(gameObject))
+            {
+                SendCustomEventDelayedFrames(nameof(CheckEmptyTableAndReset), 2);
+            }
         }
 
         public void _TakeOwnership()
@@ -280,6 +401,24 @@ namespace CentauriCore.Blackjack
             {
                 PhaseDeadlineServerTime = 0.0;
             }
+        }
+
+        private void ResetSeatTurnDeadline(int seat)
+        {
+            EnsureArraysInitialized();
+            if (seat < 0 || seat >= SeatTurnDeadlineServerTime.Length) return;
+            float timeout = GetConfiguredThinkingTimeoutSeconds();
+            SeatTurnDeadlineServerTime[seat] = timeout > 0f
+                ? Networking.GetServerTimeInSeconds() + timeout
+                : 0.0;
+        }
+
+        private bool IsSeatTurnDeadlineExpired(int seat)
+        {
+            if (SeatTurnDeadlineServerTime == null || seat < 0 || seat >= SeatTurnDeadlineServerTime.Length)
+                return false;
+            double deadline = SeatTurnDeadlineServerTime[seat];
+            return deadline > 0.0 && Networking.GetServerTimeInSeconds() >= deadline;
         }
 
         private bool IsPhaseDeadlineExpired()
@@ -486,7 +625,7 @@ namespace CentauriCore.Blackjack
 
                 CutterSeatIndex = chosenCutter;
                 RoundPhase = PHASE_CUT_DECK;
-                SetPhaseDeadline(CutDeckTimeoutSeconds);
+                SetPhaseDeadline(GetConfiguredThinkingTimeoutSeconds());
                 RequestSerialization();
                 SyncAllSeatsFromController();
                 SchedulePoll(nameof(PollCutDeckPhase), 0.2f);
@@ -573,7 +712,7 @@ namespace CentauriCore.Blackjack
                     return;
                 }
                 CutterSeatIndex = nextCutter;
-                SetPhaseDeadline(CutDeckTimeoutSeconds);
+                SetPhaseDeadline(GetConfiguredThinkingTimeoutSeconds());
                 RequestSerialization();
                 SyncAllSeatsFromController();
             }
@@ -708,7 +847,7 @@ namespace CentauriCore.Blackjack
                 if (anyEligible)
                 {
                     RoundPhase = PHASE_EARLY_SURRENDER;
-                    SetPhaseDeadline(EarlySurrenderTimeoutSeconds);
+                    SetPhaseDeadline(GetConfiguredThinkingTimeoutSeconds());
                     RequestSerialization();
                     SyncAllSeatsFromController();
                     SchedulePoll(nameof(PollEarlySurrenderPhase), 0.25f);
@@ -795,7 +934,7 @@ namespace CentauriCore.Blackjack
                 if (anyEligible)
                 {
                     RoundPhase = PHASE_INSURANCE;
-                    SetPhaseDeadline(InsuranceTimeoutSeconds);
+                    SetPhaseDeadline(GetConfiguredThinkingTimeoutSeconds());
                     RequestSerialization();
                     SyncAllSeatsFromController();
                     SchedulePoll(nameof(PollInsurancePhase), 0.25f);
@@ -909,7 +1048,20 @@ namespace CentauriCore.Blackjack
                 return;
             }
 
-            SetPhaseDeadline(PlayerTurnTimeoutSeconds);
+            float turnTimeout = GetConfiguredThinkingTimeoutSeconds();
+            double nowServer = Networking.GetServerTimeInSeconds();
+            for (int s = 0; s < MAX_SEATS; s++)
+            {
+                if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) != 0 && (SeatFlags[s] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    SeatTurnDeadlineServerTime[s] = turnTimeout > 0f ? nowServer + turnTimeout : 0.0;
+                }
+                else
+                {
+                    SeatTurnDeadlineServerTime[s] = 0.0;
+                }
+            }
+            PhaseDeadlineServerTime = 0.0;
             RequestSerialization();
             SyncAllSeatsFromController();
 
@@ -938,13 +1090,13 @@ namespace CentauriCore.Blackjack
 
             PollRemotePlayerActions();
 
-            bool expired = IsPhaseDeadlineExpired();
             bool isReady = true;
             for (int s = 0; s < MAX_SEATS; s++)
             {
                 if ((SeatFlags[s] & SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
                 if ((SeatFlags[s] & SEAT_FLAG_TURN_FINISHED) == 0)
                 {
+                    bool expired = IsSeatTurnDeadlineExpired(s);
                     bool leftSeat = s < Players.Length && !Players[s].IsActive;
                     bool finishedThisRound = s < Players.Length && Players[s].HasFinishedTurn && Players[s].FinishedRoundId == RoundId;
                     if (expired || leftSeat || finishedThisRound)
@@ -1213,6 +1365,10 @@ namespace CentauriCore.Blackjack
                     SeatHandFlags[hSlot] |= HAND_FLAG_STOOD;
                     AdvanceSeatHandOrFinish(seat, rules);
                 }
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ResetSeatTurnDeadline(seat);
+                }
 
                 RequestSerialization();
                 SyncSeatFromController(seat);
@@ -1222,6 +1378,10 @@ namespace CentauriCore.Blackjack
                 SeatHandFlags[hSlot] |= HAND_FLAG_STOOD;
                 if (AudioController != null) AudioController.PlayStand();
                 AdvanceSeatHandOrFinish(seat, rules);
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ResetSeatTurnDeadline(seat);
+                }
                 RequestSerialization();
                 SyncSeatFromController(seat);
             }
@@ -1243,6 +1403,10 @@ namespace CentauriCore.Blackjack
                 }
 
                 AdvanceSeatHandOrFinish(seat, rules);
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ResetSeatTurnDeadline(seat);
+                }
                 RequestSerialization();
                 SyncSeatFromController(seat);
             }
@@ -1289,6 +1453,10 @@ namespace CentauriCore.Blackjack
                 EvaluateSplitHandAutoStand(seat, h, rules);
 
                 AdvanceSeatHandOrFinish(seat, rules);
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ResetSeatTurnDeadline(seat);
+                }
                 RequestSerialization();
                 SyncSeatFromController(seat);
             }
@@ -1302,6 +1470,10 @@ namespace CentauriCore.Blackjack
                 SeatHandFlags[hSlot] |= HAND_FLAG_SURRENDERED | HAND_FLAG_STOOD;
                 if (AudioController != null) AudioController.PlayStand();
                 AdvanceSeatHandOrFinish(seat, rules);
+                if ((SeatFlags[seat] & SEAT_FLAG_TURN_FINISHED) == 0)
+                {
+                    ResetSeatTurnDeadline(seat);
+                }
                 RequestSerialization();
                 SyncSeatFromController(seat);
             }
@@ -1376,6 +1548,10 @@ namespace CentauriCore.Blackjack
         private void ForceFinishSeatTurn(int seat)
         {
             SeatFlags[seat] |= SEAT_FLAG_TURN_FINISHED;
+            if (SeatTurnDeadlineServerTime != null && seat >= 0 && seat < SeatTurnDeadlineServerTime.Length)
+            {
+                SeatTurnDeadlineServerTime[seat] = 0.0;
+            }
             if (Players != null && seat >= 0 && seat < Players.Length)
             {
                 Players[seat].SendCustomNetworkEvent(NetworkEventTarget.All, nameof(Player.EndTurn));
@@ -1422,6 +1598,7 @@ namespace CentauriCore.Blackjack
             for (int i = 0; i < SeatCurrentHandIndex.Length; i++) SeatCurrentHandIndex[i] = 0;
             for (int i = 0; i < SeatInsuranceBetHalfChips.Length; i++) SeatInsuranceBetHalfChips[i] = 0;
             for (int i = 0; i < SeatFlags.Length; i++) SeatFlags[i] = 0;
+            for (int i = 0; i < SeatTurnDeadlineServerTime.Length; i++) SeatTurnDeadlineServerTime[i] = 0.0;
         }
 
         public bool AnyInsuranceBet()

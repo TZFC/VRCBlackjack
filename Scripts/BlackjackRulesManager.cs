@@ -38,7 +38,8 @@ namespace CentauriCore.Blackjack
         private string _customPresetsBlob = "";
         private string[] _presetNames;
         private int _selectedPresetIndex = 0;
-        private string _statusMessage = "";
+        private string _statusKey = BlackjackLocalization.STATUS_NONE;
+        private string _statusParam = "";
         private bool _initialized = false;
 
         private void Start()
@@ -97,17 +98,17 @@ namespace CentauriCore.Blackjack
             if (GameController == null) return true;
             if (!GameController.CanChangeSettings)
             {
-                SetStatus("Table settings are locked.");
+                SetStatusKey(BlackjackLocalization.STATUS_SETTINGS_LOCKED, "");
                 return false;
             }
             if (!Networking.IsOwner(GameController.gameObject))
             {
-                SetStatus("Take dealer ownership to edit rules.");
+                SetStatusKey(BlackjackLocalization.STATUS_TAKE_OWNERSHIP, "");
                 return false;
             }
             if (GameController.localGameActive || GameController.GameActive)
             {
-                SetStatus("Finish current hand before changing rules.");
+                SetStatusKey(BlackjackLocalization.STATUS_FINISH_HAND, "");
                 return false;
             }
             return true;
@@ -341,13 +342,53 @@ namespace CentauriCore.Blackjack
             CommitRuleChange("");
         }
 
+        public void _CycleThinkingTimeout()
+        {
+            if (!CanModifyRules()) return;
+            ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT] =
+                BlackjackRuleConfig.NextThinkingTimeout(ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+            CommitRuleChange("");
+        }
+
+        public void _AddThinkingTimeout()
+        {
+            if (!CanModifyRules()) return;
+            int[] steps = BlackjackRuleConfig.GetThinkingTimeoutSteps();
+            int cur = BlackjackRuleConfig.SanitizeThinkingTimeout(ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (steps[i] == cur)
+                {
+                    ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT] = i + 1 < steps.Length ? steps[i + 1] : steps[i];
+                    break;
+                }
+            }
+            CommitRuleChange("");
+        }
+
+        public void _SubtractThinkingTimeout()
+        {
+            if (!CanModifyRules()) return;
+            int[] steps = BlackjackRuleConfig.GetThinkingTimeoutSteps();
+            int cur = BlackjackRuleConfig.SanitizeThinkingTimeout(ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT]);
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (steps[i] == cur)
+                {
+                    ActiveRules[BlackjackRuleConfig.RULE_THINKING_TIMEOUT] = i > 0 ? steps[i - 1] : steps[0];
+                    break;
+                }
+            }
+            CommitRuleChange("");
+        }
+
         public void _ForceReshuffleShoe()
         {
             if (!CanModifyRules()) return;
             if (Deck != null)
             {
                 Deck.ForceReshuffleShoe();
-                SetStatus("Shoe reshuffled.");
+                SetStatusKey(BlackjackLocalization.STATUS_SHOE_RESHUFFLED, "");
             }
             RefreshUI();
         }
@@ -361,7 +402,7 @@ namespace CentauriCore.Blackjack
             if (!CanModifyRules()) return;
             ActiveRules = BlackjackRuleConfig.CreateClassicRules();
             _selectedPresetIndex = 0;
-            SetStatus("Loaded Classic preset.");
+            SetStatusKey(BlackjackLocalization.STATUS_LOADED_CLASSIC, "");
             CommitRuleChange(BlackjackRuleConfig.PRESET_CLASSIC_NAME);
         }
 
@@ -370,7 +411,7 @@ namespace CentauriCore.Blackjack
             if (!CanModifyRules()) return;
             ActiveRules = BlackjackRuleConfig.CreateVegasRules();
             _selectedPresetIndex = 1;
-            SetStatus("Loaded Vegas preset.");
+            SetStatusKey(BlackjackLocalization.STATUS_LOADED_VEGAS, "");
             CommitRuleChange(BlackjackRuleConfig.PRESET_VEGAS_NAME);
         }
 
@@ -399,7 +440,7 @@ namespace CentauriCore.Blackjack
 
             ActiveRules = BlackjackRuleConfig.GetPresetRulesByIndex(_customPresetsBlob, _selectedPresetIndex);
             string presetName = _presetNames[_selectedPresetIndex];
-            SetStatus("Loaded preset: " + presetName);
+            SetStatusKey(BlackjackLocalization.STATUS_LOADED_PRESET, presetName);
             CommitRuleChange(presetName);
         }
 
@@ -447,7 +488,7 @@ namespace CentauriCore.Blackjack
                 RequestSerialization();
             }
 
-            SetStatus("Saved preset: " + cleanName);
+            SetStatusKey(BlackjackLocalization.STATUS_SAVED_PRESET, cleanName);
             RefreshUI();
         }
 
@@ -456,7 +497,7 @@ namespace CentauriCore.Blackjack
             RefreshPresetList();
             if (_selectedPresetIndex < 2 || _selectedPresetIndex >= _presetNames.Length)
             {
-                SetStatus("Cannot delete Classic or Vegas.");
+                SetStatusKey(BlackjackLocalization.STATUS_CANNOT_DELETE_BUILTIN, "");
                 RefreshUI();
                 return;
             }
@@ -479,7 +520,7 @@ namespace CentauriCore.Blackjack
             {
                 _selectedPresetIndex = _presetNames.Length - 1;
             }
-            SetStatus("Deleted preset: " + targetName);
+            SetStatusKey(BlackjackLocalization.STATUS_DELETED_PRESET, targetName);
             RefreshUI();
         }
 
@@ -507,12 +548,20 @@ namespace CentauriCore.Blackjack
 
         public string GetStatusMessage()
         {
-            return _statusMessage;
+            int lang = GameController != null ? GameController.GetLocalLanguage() : BlackjackLocalization.LANG_EN;
+            return BlackjackLocalization.FormatStatusMessage(_statusKey, _statusParam, lang);
+        }
+
+        private void SetStatusKey(string key, string param)
+        {
+            _statusKey = key != null ? key : BlackjackLocalization.STATUS_NONE;
+            _statusParam = param != null ? param : "";
         }
 
         private void SetStatus(string msg)
         {
-            _statusMessage = msg != null ? msg : "";
+            _statusKey = BlackjackLocalization.STATUS_RAW;
+            _statusParam = msg != null ? msg : "";
         }
 
         private void RefreshPresetList()

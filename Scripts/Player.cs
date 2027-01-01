@@ -177,11 +177,25 @@ namespace CentauriCore.Blackjack
             if (Timer != null)
             {
                 bool showTimer = false;
-                if (BlackjackController != null && BlackjackController.localGameActive && BlackjackController.PhaseDeadlineServerTime > 0.0)
+                if (BlackjackController != null && BlackjackController.localGameActive)
                 {
-                    if (IsWaitingOnSeatInCurrentPhase())
+                    double deadline = 0.0;
+                    if (BlackjackController.RoundPhase == Controller.PHASE_PLAYER_TURNS)
                     {
-                        double remaining = BlackjackController.PhaseDeadlineServerTime - Networking.GetServerTimeInSeconds();
+                        if (BlackjackController.SeatTurnDeadlineServerTime != null &&
+                            PlayerNum >= 0 && PlayerNum < BlackjackController.SeatTurnDeadlineServerTime.Length)
+                        {
+                            deadline = BlackjackController.SeatTurnDeadlineServerTime[PlayerNum];
+                        }
+                    }
+                    else
+                    {
+                        deadline = BlackjackController.PhaseDeadlineServerTime;
+                    }
+
+                    if (deadline > 0.0 && IsWaitingOnSeatInCurrentPhase())
+                    {
+                        double remaining = deadline - Networking.GetServerTimeInSeconds();
                         int secondsLeft = Mathf.CeilToInt((float)remaining);
                         if (secondsLeft < 0) secondsLeft = 0;
                         Timer.text = secondsLeft.ToString() + "s";
@@ -541,6 +555,7 @@ namespace CentauriCore.Blackjack
             int count = BlackjackController.SeatHandCardCounts[slot];
             int handBet = BlackjackController.SeatHandBetsHalfChips[slot];
 
+            bool checkAfford = BlackjackController.UsingChips && !(ChipController != null && ChipController.AllowNegativeBank);
             return BlackjackRulesEngine.CanDouble(
                 cards, 0, count,
                 (flags & Controller.HAND_FLAG_FROM_SPLIT) != 0,
@@ -550,7 +565,7 @@ namespace CentauriCore.Blackjack
                 (flags & Controller.HAND_FLAG_STOOD) != 0,
                 handBet,
                 GetAvailableHalfChipsForAction(),
-                BlackjackController.UsingChips,
+                checkAfford,
                 BlackjackController.GetActiveRules());
         }
 
@@ -568,6 +583,7 @@ namespace CentauriCore.Blackjack
             int count = BlackjackController.SeatHandCardCounts[slot];
             int handBet = BlackjackController.SeatHandBetsHalfChips[slot];
 
+            bool checkAfford = BlackjackController.UsingChips && !(ChipController != null && ChipController.AllowNegativeBank);
             return BlackjackRulesEngine.CanSplit(
                 cards, 0, count,
                 (flags & Controller.HAND_FLAG_SPLIT_ACE) != 0,
@@ -577,7 +593,7 @@ namespace CentauriCore.Blackjack
                 (flags & Controller.HAND_FLAG_STOOD) != 0,
                 handBet,
                 GetAvailableHalfChipsForAction(),
-                BlackjackController.UsingChips,
+                checkAfford,
                 BlackjackController.GetActiveRules());
         }
 
@@ -622,12 +638,13 @@ namespace CentauriCore.Blackjack
             if (!CanDecideInsurance()) return false;
             int dealerUpcard = BlackjackController.Dealer != null ? BlackjackController.Dealer.GetUpcardIndex() : -1;
             int baseBet = BlackjackController.SeatHandBetsHalfChips[PlayerNum * BlackjackRulesEngine.MAX_HANDS];
+            bool checkAfford = BlackjackController.UsingChips && !(ChipController != null && ChipController.AllowNegativeBank);
             return BlackjackRulesEngine.CanTakeInsurance(
                 dealerUpcard,
                 false,
                 baseBet,
                 GetAvailableHalfChipsForAction(),
-                BlackjackController.UsingChips,
+                checkAfford,
                 BlackjackController.GetActiveRules());
         }
 
@@ -654,6 +671,15 @@ namespace CentauriCore.Blackjack
         {
             if (BlackjackController.localGameActive || justReleasedControl) return;
             if (IsActive && !isOwner) return;
+            if (!BlackjackController.CanLocalPlayerEnter())
+            {
+                if (ChipController != null) ChipController.NotEnoughChips();
+                int lang = BlackjackController.GetLocalLanguage();
+                BlackjackController.ShowLocalNotice(
+                    BlackjackLocalization.FormatStatusMessage(BlackjackLocalization.STATUS_LEAVE_OTHER_GAME, "", lang),
+                    3.0f);
+                return;
+            }
             if (_localPlayer == null) _localPlayer = Networking.LocalPlayer;
 
             Networking.SetOwner(_localPlayer, gameObject);
@@ -774,6 +800,11 @@ namespace CentauriCore.Blackjack
             if (ActionUI != null)
             {
                 ActionUI.RefreshView();
+            }
+
+            if (BlackjackController != null && Networking.IsOwner(BlackjackController.gameObject))
+            {
+                BlackjackController.CheckEmptyTableAndReset();
             }
         }
 
@@ -1395,17 +1426,20 @@ namespace CentauriCore.Blackjack
             if (ChipController == null) return;
 
             ChipController.EnsureInitialized();
-            if (ChipController.CurrentChipHalfUnits <= 0)
+            if (!ChipController.AllowNegativeBank && ChipController.CurrentChipHalfUnits <= 0)
             {
                 ChipController.ResetChips();
             }
 
             int target = desiredHalfChips > 0 ? desiredHalfChips : ChipController.GetDefaultBaseBetHalfUnits();
-            int available = ChipController.GetAvailableHalfChips();
-            if (target > available)
+            if (!ChipController.AllowNegativeBank)
             {
-                target = (available / 2) * 2;
-                if (target <= 0 && available > 0) target = available;
+                int available = ChipController.GetAvailableHalfChips();
+                if (target > available)
+                {
+                    target = (available / 2) * 2;
+                    if (target <= 0 && available > 0) target = available;
+                }
             }
 
             if (target > 0)

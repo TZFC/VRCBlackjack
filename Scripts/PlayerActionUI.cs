@@ -180,6 +180,16 @@ namespace CentauriCore.Blackjack
             if (PlayerController == null || PlayerController.BlackjackController == null) return;
 
             Controller ctrl = PlayerController.BlackjackController;
+            int lang = ctrl.GetLocalLanguage();
+            SetBtnText(NextHandButton, "NEXT HAND", lang);
+            SetBtnText(HitNormalButton, "Hit Me", lang);
+            SetBtnText(StandButton, "Stand", lang);
+            SetBtnText(DoubleButton, "Double", lang);
+            SetBtnText(SplitButton, "Split", lang);
+            SetBtnText(SurrenderButton, "Surrender", lang);
+            SetBtnText(EarlySurrenderButton, "Surrender", lang);
+            SetBtnText(DeclineEarlySurrenderButton, "Play Hand", lang);
+            SetBtnText(InsuranceNoButton, "No Ins", lang);
             bool isRunning = Running || PlayerController.Running;
             bool phaseCanStartNext = ctrl.RoundPhase == Controller.PHASE_IDLE || ctrl.RoundPhase == Controller.PHASE_SETTLEMENT;
             bool showNextHand = isRunning && PlayerController.isOwner && !ctrl.localGameActive && !ctrl.GameActive && phaseCanStartNext;
@@ -307,27 +317,22 @@ namespace CentauriCore.Blackjack
                 int[] h0Cards = ctrl.GetSeatCardsCopy(seat, 0);
                 int h0Count = ctrl.SeatHandCardCounts[seat * BlackjackRulesEngine.MAX_HANDS];
                 bool isBj = BlackjackRulesEngine.IsNaturalBlackjack(h0Cards, 0, h0Count, false, ctrl.GetActiveRules());
-                InsuranceYesLabel.text = isBj ? "Even Money" : "Insurance";
+                InsuranceYesLabel.text = BlackjackLocalization.TranslateStaticText(isBj ? "Even Money" : "Insurance", lang);
             }
 
             if (PhaseStatusLabel != null)
             {
-                if (isCutPhase) PhaseStatusLabel.text = isMyCut ? "Cut the Deck to Start" : "Waiting for Deck Cut...";
-                else if (isEarlySurrenderPhase) PhaseStatusLabel.text = "Early Surrender?";
-                else if (isInsurancePhase) PhaseStatusLabel.text = "Dealer Ace: Insurance?";
-                else if (phase == Controller.PHASE_PLAYER_TURNS)
+                string notice = ctrl.GetLocalNotice();
+                if (!string.IsNullOrEmpty(notice))
                 {
-                    if (PlayerController.myTurn)
-                    {
-                        PhaseStatusLabel.text = "Hand " + (PlayerController.GetCurrentHandIndex() + 1).ToString() + "/" + PlayerController.GetActiveHandCount().ToString() + " Turn";
-                    }
-                    else
-                    {
-                        PhaseStatusLabel.text = "Waiting...";
-                    }
+                    PhaseStatusLabel.text = notice;
                 }
-                else if (phase == Controller.PHASE_DEALER_TURN) PhaseStatusLabel.text = "Dealer Playing...";
-                else PhaseStatusLabel.text = "";
+                else
+                {
+                    PhaseStatusLabel.text = BlackjackLocalization.FormatPhaseStatus(
+                        phase, isMyCut, PlayerController.myTurn,
+                        PlayerController.GetCurrentHandIndex(), PlayerController.GetActiveHandCount(), lang);
+                }
             }
 
             if (HandsSummaryLabel != null)
@@ -354,6 +359,16 @@ namespace CentauriCore.Blackjack
                     summary += marker + "H" + (h + 1).ToString() + ":" + total.ToString() + state;
                 }
                 HandsSummaryLabel.text = summary;
+            }
+        }
+
+        private void SetBtnText(Button btn, string englishKey, int lang)
+        {
+            if (btn == null) return;
+            TextMeshProUGUI tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tmp != null)
+            {
+                tmp.text = BlackjackLocalization.TranslateStaticText(englishKey, lang);
             }
         }
     }

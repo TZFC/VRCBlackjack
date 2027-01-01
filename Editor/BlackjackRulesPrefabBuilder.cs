@@ -448,10 +448,13 @@ namespace CentauriCore.Blackjack
 
                 UdonBehaviour rulesUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(rulesManager);
                 List<Button> ruleButtons = new List<Button>();
+                List<TextMeshProUGUI> ruleStaticLabels = new List<TextMeshProUGUI>();
+                List<string> ruleStaticKeys = new List<string>();
 
                 // Header
-                CreateText("Title", panel.transform, font, "BLACKJACK RULES & PRESETS", 28, FontStyles.Bold, TextAlignmentOptions.Left,
+                TextMeshProUGUI titleTmp = CreateText("Title", panel.transform, font, "BLACKJACK RULES & PRESETS", 28, FontStyles.Bold, TextAlignmentOptions.Left,
                     new Vector2(-210f, 340f), new Vector2(490f, 36f), new Color(1f, 0.86f, 0.38f));
+                ruleStaticLabels.Add(titleTmp); ruleStaticKeys.Add("BLACKJACK RULES & PRESETS");
 
                 rulesUI.ActivePresetLabel = CreateText("ActivePreset", panel.transform, font, "Active: Classic", 22, FontStyles.Bold, TextAlignmentOptions.Right,
                     new Vector2(215f, 340f), new Vector2(470f, 32f), new Color(0.58f, 0.96f, 0.65f));
@@ -465,13 +468,16 @@ namespace CentauriCore.Blackjack
                 Button reshuffleBtn = CreateUdonButton("ReshuffleBtn", panel.transform, font, "RESHUFFLE SHOE", 16,
                     new Vector2(345f, 294f), new Vector2(210f, 34f), new Color(0.24f, 0.44f, 0.58f), rulesUdon, nameof(BlackjackRulesManager._ForceReshuffleShoe));
                 ruleButtons.Add(reshuffleBtn);
+                ruleStaticLabels.Add(reshuffleBtn.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("RESHUFFLE SHOE");
 
                 // Preset Controls Row
                 rulesUI.ClassicPresetButton = CreateUdonButton("ClassicBtn", panel.transform, font, "CLASSIC", 17,
                     new Vector2(-385f, 240f), new Vector2(130f, 36f), new Color(0.18f, 0.50f, 0.30f), rulesUdon, nameof(BlackjackRulesManager._SelectClassicPreset));
+                ruleStaticLabels.Add(rulesUI.ClassicPresetButton.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("CLASSIC");
 
                 rulesUI.VegasPresetButton = CreateUdonButton("VegasBtn", panel.transform, font, "VEGAS", 17,
                     new Vector2(-245f, 240f), new Vector2(130f, 36f), new Color(0.56f, 0.36f, 0.16f), rulesUdon, nameof(BlackjackRulesManager._SelectVegasPreset));
+                ruleStaticLabels.Add(rulesUI.VegasPresetButton.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("VEGAS");
 
                 CreateUdonButton("PrevPresetBtn", panel.transform, font, "<", 20,
                     new Vector2(-135f, 240f), new Vector2(46f, 36f), new Color(0.25f, 0.28f, 0.32f), rulesUdon, nameof(BlackjackRulesManager._PrevPreset));
@@ -484,9 +490,11 @@ namespace CentauriCore.Blackjack
 
                 rulesUI.LoadPresetButton = CreateUdonButton("LoadPresetBtn", panel.transform, font, "LOAD", 17,
                     new Vector2(215f, 240f), new Vector2(120f, 36f), new Color(0.20f, 0.46f, 0.70f), rulesUdon, nameof(BlackjackRulesManager._LoadSelectedPreset));
+                ruleStaticLabels.Add(rulesUI.LoadPresetButton.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("LOAD");
 
                 rulesUI.DeletePresetButton = CreateUdonButton("DeletePresetBtn", panel.transform, font, "DEL", 17,
                     new Vector2(360f, 240f), new Vector2(120f, 36f), new Color(0.60f, 0.22f, 0.22f), rulesUdon, nameof(BlackjackRulesManager._DeleteSelectedPreset));
+                ruleStaticLabels.Add(rulesUI.DeletePresetButton.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("DEL");
 
                 // Save Custom Preset Row
                 rulesUI.PresetNameInput = CreateInputField("PresetNameInput", panel.transform, font, "Enter preset name...",
@@ -494,38 +502,42 @@ namespace CentauriCore.Blackjack
 
                 rulesUI.SavePresetButton = CreateUdonButton("SavePresetBtn", panel.transform, font, "SAVE PRESET", 17,
                     new Vector2(165f, 194f), new Vector2(160f, 36f), new Color(0.22f, 0.56f, 0.34f), rulesUdon, nameof(BlackjackRulesManager._SaveCurrentAsPreset));
+                ruleStaticLabels.Add(rulesUI.SavePresetButton.GetComponentInChildren<TextMeshProUGUI>()); ruleStaticKeys.Add("SAVE PRESET");
 
                 rulesUI.StatusMessageLabel = CreateText("StatusMessage", panel.transform, font, "", 15, FontStyles.Italic, TextAlignmentOptions.Left,
                     new Vector2(355f, 194f), new Vector2(200f, 32f), new Color(1f, 0.85f, 0.45f));
 
-                // 2-Column Rule Toggles (19 rules)
+                // 2-Column Rule Toggles (20 rules)
                 float leftX = -230f;
                 float rightX = 230f;
                 float startY = 136f;
                 float rowStep = 47f;
 
-                rulesUI.Soft17Value = CreateRuleToggleRow(panel.transform, font, "Dealer Soft 17", leftX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDealerSoft17), ruleButtons);
-                rulesUI.ResplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Resplit Aces", leftX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleResplitAces), ruleButtons);
-                rulesUI.DoubleSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Double Split Aces", leftX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplitAces), ruleButtons);
-                rulesUI.HitSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Hit Split Aces", leftX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleHitAfterSplitAces), ruleButtons);
-                rulesUI.SurrenderValue = CreateRuleToggleRow(panel.transform, font, "Surrender", leftX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleSurrender), ruleButtons);
-                rulesUI.SurrenderAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Surrender After Split", leftX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderAfterSplit), ruleButtons);
-                rulesUI.SurrenderVsAceValue = CreateRuleToggleRow(panel.transform, font, "Surrender vs Ace", leftX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderVsAce), ruleButtons);
-                rulesUI.BlackjackPayoutValue = CreateRuleToggleRow(panel.transform, font, "Blackjack Payout", leftX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleBlackjackPayout), ruleButtons);
-                rulesUI.SuitedBlackjackValue = CreateRuleToggleRow(panel.transform, font, "Suited BJ Pays 2:1", leftX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSuitedBlackjack2To1), ruleButtons);
-                rulesUI.DeckCountValue = CreateRuleStepperRow(panel.transform, font, "Deck Count", leftX, startY - 9 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractDeck), nameof(BlackjackRulesManager._AddDeck), ruleButtons);
+                rulesUI.Soft17Value = CreateRuleToggleRow(panel.transform, font, "Dealer Soft 17", leftX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDealerSoft17), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.ResplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Resplit Aces", leftX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleResplitAces), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.DoubleSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Double Split Aces", leftX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplitAces), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.HitSplitAcesValue = CreateRuleToggleRow(panel.transform, font, "Hit Split Aces", leftX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleHitAfterSplitAces), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.SurrenderValue = CreateRuleToggleRow(panel.transform, font, "Surrender", leftX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleSurrender), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.SurrenderAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Surrender After Split", leftX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderAfterSplit), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.SurrenderVsAceValue = CreateRuleToggleRow(panel.transform, font, "Surrender vs Ace", leftX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSurrenderVsAce), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.BlackjackPayoutValue = CreateRuleToggleRow(panel.transform, font, "Blackjack Payout", leftX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleBlackjackPayout), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.SuitedBlackjackValue = CreateRuleToggleRow(panel.transform, font, "Suited BJ Pays 2:1", leftX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSuitedBlackjack2To1), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.DeckCountValue = CreateRuleStepperRow(panel.transform, font, "Deck Count", leftX, startY - 9 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractDeck), nameof(BlackjackRulesManager._AddDeck), ruleButtons, ruleStaticLabels, ruleStaticKeys);
 
-                rulesUI.DoubleAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Double After Split", rightX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplit), ruleButtons);
-                rulesUI.DoubleRestrictionValue = CreateRuleToggleRow(panel.transform, font, "Double Allowed", rightX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDoubleRestriction), ruleButtons);
-                rulesUI.MaxSplitHandsValue = CreateRuleToggleRow(panel.transform, font, "Max Split Hands", rightX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleMaxSplitHands), ruleButtons);
-                rulesUI.SplitMatchValue = CreateRuleToggleRow(panel.transform, font, "Split Match", rightX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplitExactRankOnly), ruleButtons);
-                rulesUI.DealerPeekValue = CreateRuleToggleRow(panel.transform, font, "Dealer Peek", rightX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDealerPeek), ruleButtons);
-                rulesUI.InsuranceValue = CreateRuleToggleRow(panel.transform, font, "Insurance / Even $", rightX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleInsurance), ruleButtons);
-                rulesUI.FiveCardCharlieValue = CreateRuleToggleRow(panel.transform, font, "5-Card Charlie", rightX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleFiveCardCharlie), ruleButtons);
-                rulesUI.Split21IsBjValue = CreateRuleToggleRow(panel.transform, font, "Split 21 is BJ", rightX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplit21IsBlackjack), ruleButtons);
-                rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons);
+                rulesUI.DoubleAfterSplitValue = CreateRuleToggleRow(panel.transform, font, "Double After Split", rightX, startY - 0 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleDoubleAfterSplit), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.DoubleRestrictionValue = CreateRuleToggleRow(panel.transform, font, "Double Allowed", rightX, startY - 1 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDoubleRestriction), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.MaxSplitHandsValue = CreateRuleToggleRow(panel.transform, font, "Max Split Hands", rightX, startY - 2 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleMaxSplitHands), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.SplitMatchValue = CreateRuleToggleRow(panel.transform, font, "Split Match", rightX, startY - 3 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplitExactRankOnly), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.DealerPeekValue = CreateRuleToggleRow(panel.transform, font, "Dealer Peek", rightX, startY - 4 * rowStep, rulesUdon, nameof(BlackjackRulesManager._CycleDealerPeek), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.InsuranceValue = CreateRuleToggleRow(panel.transform, font, "Insurance / Even $", rightX, startY - 5 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleInsurance), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.FiveCardCharlieValue = CreateRuleToggleRow(panel.transform, font, "5-Card Charlie", rightX, startY - 6 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleFiveCardCharlie), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.Split21IsBjValue = CreateRuleToggleRow(panel.transform, font, "Split 21 is BJ", rightX, startY - 7 * rowStep, rulesUdon, nameof(BlackjackRulesManager._ToggleSplit21IsBlackjack), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.PenetrationValue = CreateRuleStepperRow(panel.transform, font, "Penetration", rightX, startY - 8 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractPenetration), nameof(BlackjackRulesManager._AddPenetration), ruleButtons, ruleStaticLabels, ruleStaticKeys);
+                rulesUI.ThinkingTimeoutValue = CreateRuleStepperRow(panel.transform, font, "Thinking Timeout", rightX, startY - 9 * rowStep, rulesUdon, nameof(BlackjackRulesManager._SubtractThinkingTimeout), nameof(BlackjackRulesManager._AddThinkingTimeout), ruleButtons, ruleStaticLabels, ruleStaticKeys);
 
                 rulesUI.RuleButtons = ruleButtons.ToArray();
+                rulesUI.StaticLabels = ruleStaticLabels.ToArray();
+                rulesUI.StaticLabelKeys = ruleStaticKeys.ToArray();
                 SetLayerRecursively(canvasGo, DEFAULT_LAYER);
 
                 // Dealer Count Indicator Panel (facing players on opposite side of RulesPanelCanvas)
@@ -542,9 +554,10 @@ namespace CentauriCore.Blackjack
                 GameObject countPanel = CreatePanel("Panel", countCanvasGo.transform, new Vector2(360f, 250f), new Color(0.06f, 0.11f, 0.08f, 0.94f));
                 CountIndicatorUI countUI = countCanvasGo.AddUdonSharpComponent<CountIndicatorUI>();
                 countUI.Deck = deck;
+                controller.CountIndicator = countUI;
                 UdonBehaviour countUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(countUI);
 
-                CreateText("Title", countPanel.transform, font, "SHOE & COUNT", 22, FontStyles.Bold, TextAlignmentOptions.Center,
+                countUI.TitleLabel = CreateText("Title", countPanel.transform, font, "SHOE & COUNT", 22, FontStyles.Bold, TextAlignmentOptions.Center,
                     new Vector2(0f, 96f), new Vector2(320f, 32f), new Color(1f, 0.86f, 0.38f));
 
                 countUI.CardsRemainingLabel = CreateText("CardsRemaining", countPanel.transform, font, "Cards Left: 312 / 312", 22, FontStyles.Bold, TextAlignmentOptions.Center,
@@ -582,7 +595,7 @@ namespace CentauriCore.Blackjack
                     dealerUI.EmergencyTakeoverUI = emergencyGo;
                 }
 
-                BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
+                BuildStrategyWallCanvas(root.transform, font, rulesManager, deck, controller);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             }
@@ -813,10 +826,13 @@ namespace CentauriCore.Blackjack
             float centerY,
             UdonBehaviour targetUdon,
             string eventName,
-            List<Button> buttonsOut)
+            List<Button> buttonsOut,
+            List<TextMeshProUGUI> labelsOut,
+            List<string> keysOut)
         {
-            CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
+            TextMeshProUGUI lbl = CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
                 new Vector2(centerX - 110f, centerY), new Vector2(215f, 36f), new Color(0.92f, 0.94f, 0.92f));
+            if (labelsOut != null && keysOut != null) { labelsOut.Add(lbl); keysOut.Add(title); }
 
             Button btn = CreateUdonButton(title + "_Btn", parent, font, "...", 16,
                 new Vector2(centerX + 110f, centerY), new Vector2(205f, 36f), new Color(0.18f, 0.30f, 0.24f), targetUdon, eventName);
@@ -833,10 +849,13 @@ namespace CentauriCore.Blackjack
             UdonBehaviour targetUdon,
             string subEvent,
             string addEvent,
-            List<Button> buttonsOut)
+            List<Button> buttonsOut,
+            List<TextMeshProUGUI> labelsOut,
+            List<string> keysOut)
         {
-            CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
+            TextMeshProUGUI lbl = CreateText(title + "_Label", parent, font, title, 18, FontStyles.Normal, TextAlignmentOptions.Left,
                 new Vector2(centerX - 110f, centerY), new Vector2(215f, 36f), new Color(0.92f, 0.94f, 0.92f));
+            if (labelsOut != null && keysOut != null) { labelsOut.Add(lbl); keysOut.Add(title); }
 
             Button subBtn = CreateUdonButton(title + "_Sub", parent, font, "-", 20,
                 new Vector2(centerX + 28f, centerY), new Vector2(40f, 36f), new Color(0.28f, 0.32f, 0.34f), targetUdon, subEvent);
@@ -852,7 +871,7 @@ namespace CentauriCore.Blackjack
             return val;
         }
 
-        private static void BuildStrategyWallCanvas(Transform blackjackRoot, TMP_FontAsset font, BlackjackRulesManager rulesManager, DeckManager deck)
+        private static void BuildStrategyWallCanvas(Transform blackjackRoot, TMP_FontAsset font, BlackjackRulesManager rulesManager, DeckManager deck, Controller controller)
         {
             Transform oldWall = blackjackRoot.Find("StrategyWallCanvas");
             GameObject wallCanvasGo;
@@ -884,6 +903,7 @@ namespace CentauriCore.Blackjack
             }
             wallUI.RulesManager = rulesManager;
             wallUI.Deck = deck;
+            if (controller != null) controller.StrategyWall = wallUI;
             UdonBehaviour wallUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(wallUI);
 
             // Toggle bar stays always clickable even when the chart wall itself is hidden locally

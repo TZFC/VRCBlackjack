@@ -15,6 +15,7 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI RunningCountLabel;
         public TextMeshProUGUI TrueCountLabel;
         public TextMeshProUGUI ToggleButtonLabel;
+        public TextMeshProUGUI TitleLabel;
         public CanvasGroup ToggleButtonCanvasGroup;
 
         private const float HIDDEN_TOGGLE_ALPHA = 0.05f;
@@ -25,7 +26,15 @@ namespace CentauriCore.Blackjack
         private int _lastRunning = -99999;
         private int _lastTrueTenths = -99999;
         private bool _lastShowCounts = true;
+        private int _lastLang = -1;
         private bool _initialized = false;
+
+        private int GetLang()
+        {
+            if (Deck != null && Deck.GameController != null)
+                return Deck.GameController.GetLocalLanguage();
+            return BlackjackLocalization.LANG_EN;
+        }
 
         private void Start()
         {
@@ -68,9 +77,11 @@ namespace CentauriCore.Blackjack
             int running = Deck.RunningCount;
             float trueCount = Deck.GetTrueCount();
             int trueTenths = BlackjackShoe.TruncateTrueCountTenths(trueCount);
+            int lang = GetLang();
 
             if (!force
                 && _initialized
+                && lang == _lastLang
                 && remaining == _lastRemaining
                 && running == _lastRunning
                 && trueTenths == _lastTrueTenths
@@ -80,49 +91,31 @@ namespace CentauriCore.Blackjack
             }
 
             _initialized = true;
+            _lastLang = lang;
             _lastRemaining = remaining;
             _lastRunning = running;
             _lastTrueTenths = trueTenths;
             _lastShowCounts = _showCounts;
 
+            if (TitleLabel != null)
+            {
+                TitleLabel.text = BlackjackLocalization.TranslateStaticText("SHOE & COUNT", lang);
+            }
             if (CardsRemainingLabel != null)
             {
-                CardsRemainingLabel.text = "Cards Left: " + remaining + " / " + total;
+                CardsRemainingLabel.text = BlackjackLocalization.FormatCardsLeft(remaining, total, lang);
             }
-
-            if (_showCounts)
+            if (RunningCountLabel != null)
             {
-                if (RunningCountLabel != null)
-                {
-                    RunningCountLabel.text = "Running Count: " + FormatSignedInt(running);
-                }
-
-                if (TrueCountLabel != null)
-                {
-                    TrueCountLabel.text = "True Count: " + FormatSignedTenths(trueTenths);
-                }
-
-                if (ToggleButtonLabel != null)
-                {
-                    ToggleButtonLabel.text = "HIDE COUNTS";
-                }
+                RunningCountLabel.text = BlackjackLocalization.FormatRunningCount(running, _showCounts, lang);
             }
-            else
+            if (TrueCountLabel != null)
             {
-                if (RunningCountLabel != null)
-                {
-                    RunningCountLabel.text = "Running Count: HIDDEN";
-                }
-
-                if (TrueCountLabel != null)
-                {
-                    TrueCountLabel.text = "True Count: HIDDEN";
-                }
-
-                if (ToggleButtonLabel != null)
-                {
-                    ToggleButtonLabel.text = "SHOW COUNTS";
-                }
+                TrueCountLabel.text = BlackjackLocalization.FormatTrueCount(FormatSignedTenths(trueTenths), _showCounts, lang);
+            }
+            if (ToggleButtonLabel != null)
+            {
+                ToggleButtonLabel.text = BlackjackLocalization.TranslateStaticText(_showCounts ? "HIDE COUNTS" : "SHOW COUNTS", lang);
             }
 
             ApplyToggleButtonAlpha(_showCounts);

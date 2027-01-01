@@ -16,6 +16,8 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI ToggleButtonLabel;
         public CanvasGroup ToggleButtonCanvasGroup;
         public TextMeshProUGUI HeaderInfoLabel;
+        public TextMeshProUGUI[] StaticLabels;
+        public string[] StaticLabelKeys;
 
         // Row-major flattened arrays of length 300:
         // Hard Totals: 12 rows (18+, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 5-7) x 10 cols = 120 [0..119]
@@ -38,7 +40,30 @@ namespace CentauriCore.Blackjack
         private int _lastRunningCount = -99999;
         private int _lastVisibleDealt = -99999;
         private int _lastTotalShoeCards = -99999;
+        private int _lastLang = -1;
         private bool _hasCachedState = false;
+
+        private int GetLang()
+        {
+            if (RulesManager != null && RulesManager.GameController != null)
+                return RulesManager.GameController.GetLocalLanguage();
+            if (Deck != null && Deck.GameController != null)
+                return Deck.GameController.GetLocalLanguage();
+            return BlackjackLocalization.LANG_EN;
+        }
+
+        private void ApplyStaticLabels(int lang)
+        {
+            if (StaticLabels != null && StaticLabelKeys != null)
+            {
+                int count = StaticLabels.Length < StaticLabelKeys.Length ? StaticLabels.Length : StaticLabelKeys.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (StaticLabels[i] != null)
+                        StaticLabels[i].text = BlackjackLocalization.TranslateStaticText(StaticLabelKeys[i], lang);
+                }
+            }
+        }
 
         private void Start()
         {
@@ -60,6 +85,13 @@ namespace CentauriCore.Blackjack
 
         private void Update()
         {
+            int lang = GetLang();
+            if (lang != _lastLang)
+            {
+                _lastLang = lang;
+                ApplyVisibility();
+                if (_visible) RefreshChart(true);
+            }
             if (!_visible) return;
             float now = Time.unscaledTime;
             if (now < _nextCheckTime) return;
@@ -85,7 +117,8 @@ namespace CentauriCore.Blackjack
             }
             if (ToggleButtonLabel != null)
             {
-                ToggleButtonLabel.text = _visible ? "HIDE STRATEGY CHART" : "SHOW STRATEGY CHART";
+                ToggleButtonLabel.text = BlackjackLocalization.TranslateStaticText(
+                    _visible ? "HIDE STRATEGY CHART" : "SHOW STRATEGY CHART", GetLang());
             }
             ApplyToggleButtonAlpha(_visible);
         }
@@ -137,8 +170,10 @@ namespace CentauriCore.Blackjack
             int truncTenths = BlackjackShoe.TruncateTrueCountTenths(tc);
             string ruleSig = presetName + "|" + BlackjackRuleConfig.SerializeRules(rules);
 
+            int lang = GetLang();
             if (!force
                 && _hasCachedState
+                && lang == _lastLang
                 && runningCount == _lastRunningCount
                 && visibleDealt == _lastVisibleDealt
                 && totalShoeCards == _lastTotalShoeCards
@@ -148,10 +183,12 @@ namespace CentauriCore.Blackjack
             }
 
             _hasCachedState = true;
+            _lastLang = lang;
             _lastRunningCount = runningCount;
             _lastVisibleDealt = visibleDealt;
             _lastTotalShoeCards = totalShoeCards;
             _lastRuleSig = ruleSig;
+            ApplyStaticLabels(lang);
 
             UpdateHeaderLabel(presetName, rules, tc, truncTenths);
 
@@ -240,20 +277,10 @@ namespace CentauriCore.Blackjack
                 : (surrMode == BlackjackRuleConfig.SURRENDER_LATE ? "LS" : "NoSUR");
             int decks = rules[BlackjackRuleConfig.RULE_DECK_COUNT];
 
-            string insText;
-            if (rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] == 0)
-            {
-                insText = "Ins: OFF";
-            }
-            else
-            {
-                int insAct = BlackjackStrategyAdvisor.GetBestInsuranceAction(rules, tc);
-                insText = insAct == BlackjackStrategyAdvisor.ACTION_INSURANCE_YES ? "Ins/Even$: TAKE" : "Ins/Even$: NO";
-            }
-
-            HeaderInfoLabel.text = "Rule: " + presetName + " (" + s17 + ", " + das + ", " + surrStr + ", " + decks + "D)"
-                + "  |  TC: " + FormatSignedTenths(trueTenths)
-                + "  |  " + insText;
+            bool insEnabled = rules[BlackjackRuleConfig.RULE_ALLOW_INSURANCE] != 0;
+            bool insTake = insEnabled && BlackjackStrategyAdvisor.GetBestInsuranceAction(rules, tc) == BlackjackStrategyAdvisor.ACTION_INSURANCE_YES;
+            HeaderInfoLabel.text = BlackjackLocalization.FormatStrategyHeader(
+                presetName, s17, das, surrStr, decks, FormatSignedTenths(trueTenths), insEnabled, insTake, GetLang());
         }
 
         private string FormatSignedTenths(int tenths)

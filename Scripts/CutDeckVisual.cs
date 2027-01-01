@@ -30,6 +30,7 @@ namespace CentauriCore.Blackjack
         private int _spawnedDeckCount = -1;
         private bool _lastVisible = false;
         private int _lastCutterSeat = -999;
+        private int _lastLang = -1;
 
         private void Start()
         {
@@ -54,12 +55,14 @@ namespace CentauriCore.Blackjack
 
             int decks = dm != null ? BlackjackShoe.ClampDeckCount(dm.NumberOfDecks) : 6;
             int cutterSeat = ctrl != null ? ctrl.CutterSeatIndex : -1;
+            int lang = ctrl != null ? ctrl.GetLocalLanguage() : BlackjackLocalization.LANG_EN;
 
-            if (!forceRebuild && shouldShow == _lastVisible && (!shouldShow || decks == _spawnedDeckCount) && cutterSeat == _lastCutterSeat)
+            if (!forceRebuild && lang == _lastLang && shouldShow == _lastVisible && (!shouldShow || decks == _spawnedDeckCount) && cutterSeat == _lastCutterSeat)
             {
                 return;
             }
 
+            _lastLang = lang;
             _lastVisible = shouldShow;
             _lastCutterSeat = cutterSeat;
 
@@ -76,14 +79,10 @@ namespace CentauriCore.Blackjack
 
             if (PromptLabel != null)
             {
-                if (IsLocalPlayerCutter())
-                {
-                    PromptLabel.text = "CUT THE DECK\nClick between cards (left to right)";
-                }
-                else
-                {
-                    PromptLabel.text = "Waiting for Player " + (SeatPlayer != null ? SeatPlayer.PlayerNum + 1 : 1) + " to cut...";
-                }
+                PromptLabel.text = BlackjackLocalization.FormatCutPrompt(
+                    IsLocalPlayerCutter(),
+                    SeatPlayer != null ? SeatPlayer.PlayerNum : 0,
+                    lang);
             }
 
             if (shouldShow && (forceRebuild || decks != _spawnedDeckCount))
