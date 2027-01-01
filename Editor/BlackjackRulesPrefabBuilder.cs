@@ -174,8 +174,18 @@ namespace CentauriCore.Blackjack
 
                 PlayerActionUI actionUI = overlayGo.AddUdonSharpComponent<PlayerActionUI>();
                 actionUI.PlayerController = player;
-                actionUI.PanelRoot = overlayGo;
                 player.ActionUI = actionUI;
+
+                // Keep ActionOverlay (holding PlayerActionUI) permanently active; toggle only this child PanelRoot.
+                GameObject panelRootGo = new GameObject("PanelRoot");
+                panelRootGo.transform.SetParent(overlayGo.transform, false);
+                RectTransform panelRootRt = panelRootGo.AddComponent<RectTransform>();
+                panelRootRt.anchorMin = new Vector2(0.5f, 0.5f);
+                panelRootRt.anchorMax = new Vector2(0.5f, 0.5f);
+                panelRootRt.pivot = new Vector2(0.5f, 0.5f);
+                panelRootRt.anchoredPosition = Vector2.zero;
+                panelRootRt.sizeDelta = new Vector2(100f, 100f);
+                actionUI.PanelRoot = panelRootGo;
 
                 Transform hitNormalT = buttonsContainer.Find("HIT NORMAL");
                 Transform hitSplitT = buttonsContainer.Find("HIT SPLIT");
@@ -200,7 +210,7 @@ namespace CentauriCore.Blackjack
 
                 // Pre-turn (Early Surrender / Insurance) styled buttons outside Player/Buttons so they remain clickable before Player Turn
                 GameObject preTurnGo = new GameObject("PreTurnRoot");
-                preTurnGo.transform.SetParent(overlayGo.transform, false);
+                preTurnGo.transform.SetParent(panelRootGo.transform, false);
                 RectTransform preTurnRt = preTurnGo.AddComponent<RectTransform>();
                 preTurnRt.anchorMin = new Vector2(0.5f, 0.5f);
                 preTurnRt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -344,10 +354,10 @@ namespace CentauriCore.Blackjack
                 }
 
                 // Status & multi-hand summary labels styled in the same TMP font
-                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", overlayGo.transform, buttonFont, "", 38, FontStyles.Bold, TextAlignmentOptions.Center,
+                actionUI.PhaseStatusLabel = CreateText("PhaseStatus", panelRootGo.transform, buttonFont, "", 38, FontStyles.Bold, TextAlignmentOptions.Center,
                     new Vector2(0f, -1710f), new Vector2(900f, 44f), labelColor);
 
-                actionUI.HandsSummaryLabel = CreateText("HandsSummary", overlayGo.transform, buttonFont, "", 32, FontStyles.Normal, TextAlignmentOptions.Center,
+                actionUI.HandsSummaryLabel = CreateText("HandsSummary", panelRootGo.transform, buttonFont, "", 32, FontStyles.Normal, TextAlignmentOptions.Center,
                     new Vector2(0f, -1755f), new Vector2(1100f, 40f), labelColor);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
@@ -551,6 +561,26 @@ namespace CentauriCore.Blackjack
                 countUI.ToggleButtonLabel = toggleCountsBtn.GetComponentInChildren<TextMeshProUGUI>();
                 countUI.ToggleButtonCanvasGroup = AddToggleCanvasGroup(toggleCountsBtn.gameObject);
                 SetLayerRecursively(countCanvasGo, DEFAULT_LAYER);
+
+                // Emergency Take Over / Reset button (shown when active table owner heartbeat goes stale)
+                Transform existingEmergency = root.transform.Find("EmergencyTakeoverCanvas");
+                if (existingEmergency != null)
+                {
+                    Object.DestroyImmediate(existingEmergency.gameObject);
+                }
+                DealerUIController dealerUI = root.GetComponentInChildren<DealerUIController>(true);
+                UdonBehaviour controllerUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(controller);
+                GameObject emergencyGo = CreateWorldCanvas("EmergencyTakeoverCanvas", root.transform, new Vector2(360f, 110f), 0.001f);
+                emergencyGo.transform.localPosition = new Vector3(-1.25f, 1.38f, -0.15f);
+                emergencyGo.transform.localRotation = Quaternion.Euler(14f, 205f, 0f);
+                CreateUdonButton("EmergencyTakeoverBtn", emergencyGo.transform, font, "OWNER STALLED:\nTAKE OVER & RESET", 20,
+                    Vector2.zero, new Vector2(340f, 92f), new Color(0.72f, 0.20f, 0.20f), controllerUdon, nameof(Controller._EmergencyTakeOverAndReset));
+                SetLayerRecursively(emergencyGo, DEFAULT_LAYER);
+                emergencyGo.SetActive(false);
+                if (dealerUI != null)
+                {
+                    dealerUI.EmergencyTakeoverUI = emergencyGo;
+                }
 
                 BuildStrategyWallCanvas(root.transform, font, rulesManager, deck);
 
@@ -896,18 +926,18 @@ namespace CentauriCore.Blackjack
             BuildLegendBadge(wallPanel.transform, font, "N = Don't Split", new Vector2(390f, 488f), BlackjackStrategyAdvisor.CELL_SPLIT_NO);
             BuildLegendBadge(wallPanel.transform, font, "SUR = Surrender", new Vector2(650f, 488f), BlackjackStrategyAdvisor.CELL_SURRENDER);
 
-            Image[] backgrounds = new Image[290];
-            TextMeshProUGUI[] labels = new TextMeshProUGUI[290];
+            Image[] backgrounds = new Image[300];
+            TextMeshProUGUI[] labels = new TextMeshProUGUI[300];
             int[] classic = BlackjackRuleConfig.CreateClassicRules();
 
             string[] upcardHeaders = { "2", "3", "4", "5", "6", "7", "8", "9", "10", "A" };
-            string[] hardRowNames = { "17+", "16", "15", "14", "13", "12", "11", "10", "9", "8", "5-7" };
+            string[] hardRowNames = { "18+", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "5-7" };
             string[] softRowNames = { "A,9", "A,8", "A,7", "A,6", "A,5", "A,4", "A,3", "A,2" };
             string[] pairRowNames = { "A,A", "10,10", "9,9", "8,8", "7,7", "6,6", "5,5", "4,4", "3,3", "2,2" };
 
             float colStep = 84f;
 
-            // Left Table: Hard Totals (11 rows x 10 cols -> indices 0..109)
+            // Left Table: Hard Totals (12 rows x 10 cols -> indices 0..119)
             float leftLabelX = -970f;
             float leftStartX = -865f;
             CreateText("HardTitle", wallPanel.transform, font, "HARD TOTALS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
@@ -921,22 +951,22 @@ namespace CentauriCore.Blackjack
                     new Vector2(leftStartX + c * colStep, 382f), new Vector2(78f, 34f), new Color(0.85f, 0.92f, 0.98f)).raycastTarget = false;
             }
 
-            for (int r = 0; r < 11; r++)
+            for (int r = 0; r < 12; r++)
             {
-                float y = 326f - r * 80f;
-                int hardTotal = r <= 9 ? (17 - r) : 6;
+                float y = 330f - r * 72f;
+                int hardTotal = r <= 10 ? (18 - r) : 6;
                 CreateText("HardRow_" + hardRowNames[r], wallPanel.transform, font, hardRowNames[r], 22, FontStyles.Bold, TextAlignmentOptions.Center,
-                    new Vector2(leftLabelX, y), new Vector2(96f, 72f), new Color(0.92f, 0.94f, 0.92f)).raycastTarget = false;
+                    new Vector2(leftLabelX, y), new Vector2(96f, 64f), new Color(0.92f, 0.94f, 0.92f)).raycastTarget = false;
 
                 for (int c = 0; c < 10; c++)
                 {
                     int idx = r * 10 + c;
                     int code = BlackjackStrategyAdvisor.GetHardCellCode(hardTotal, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
-                    CreateStrategyCell(wallPanel.transform, font, "HardCell_" + r + "_" + c, new Vector2(leftStartX + c * colStep, y), new Vector2(78f, 72f), 24, code, out backgrounds[idx], out labels[idx]);
+                    CreateStrategyCell(wallPanel.transform, font, "HardCell_" + r + "_" + c, new Vector2(leftStartX + c * colStep, y), new Vector2(78f, 64f), 22, code, out backgrounds[idx], out labels[idx]);
                 }
             }
 
-            // Right Top Table: Soft Totals (8 rows x 10 cols -> indices 110..189)
+            // Right Top Table: Soft Totals (8 rows x 10 cols -> indices 120..199)
             float rightLabelX = 90f;
             float rightStartX = 195f;
             CreateText("SoftTitle", wallPanel.transform, font, "SOFT TOTALS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
@@ -959,13 +989,13 @@ namespace CentauriCore.Blackjack
 
                 for (int c = 0; c < 10; c++)
                 {
-                    int idx = 110 + r * 10 + c;
+                    int idx = 120 + r * 10 + c;
                     int code = BlackjackStrategyAdvisor.GetSoftCellCode(otherRank, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
                     CreateStrategyCell(wallPanel.transform, font, "SoftCell_" + r + "_" + c, new Vector2(rightStartX + c * colStep, y), new Vector2(78f, 46f), 20, code, out backgrounds[idx], out labels[idx]);
                 }
             }
 
-            // Right Bottom Table: Pair Splits (10 rows x 10 cols -> indices 190..289)
+            // Right Bottom Table: Pair Splits (10 rows x 10 cols -> indices 200..299)
             CreateText("PairTitle", wallPanel.transform, font, "PAIR SPLITS", 24, FontStyles.Bold, TextAlignmentOptions.Center,
                 new Vector2(530f, -68f), new Vector2(500f, 32f), new Color(1f, 0.86f, 0.38f)).raycastTarget = false;
             CreateText("PairCorner", wallPanel.transform, font, "PAIR \\ D", 18, FontStyles.Bold, TextAlignmentOptions.Center,
@@ -986,7 +1016,7 @@ namespace CentauriCore.Blackjack
 
                 for (int c = 0; c < 10; c++)
                 {
-                    int idx = 190 + r * 10 + c;
+                    int idx = 200 + r * 10 + c;
                     int code = BlackjackStrategyAdvisor.GetPairCellCode(pairRank, BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c), classic, 0f);
                     CreateStrategyCell(wallPanel.transform, font, "PairCell_" + r + "_" + c, new Vector2(rightStartX + c * colStep, y), new Vector2(78f, 44f), 20, code, out backgrounds[idx], out labels[idx]);
                 }

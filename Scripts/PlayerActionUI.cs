@@ -181,7 +181,8 @@ namespace CentauriCore.Blackjack
 
             Controller ctrl = PlayerController.BlackjackController;
             bool isRunning = Running || PlayerController.Running;
-            bool showNextHand = isRunning && PlayerController.isOwner && !ctrl.localGameActive && !ctrl.GameActive && ctrl.RoundPhase == Controller.PHASE_IDLE;
+            bool phaseCanStartNext = ctrl.RoundPhase == Controller.PHASE_IDLE || ctrl.RoundPhase == Controller.PHASE_SETTLEMENT;
+            bool showNextHand = isRunning && PlayerController.isOwner && !ctrl.localGameActive && !ctrl.GameActive && phaseCanStartNext;
             if (NextHandButton != null)
             {
                 NextHandButton.gameObject.SetActive(showNextHand);
@@ -190,7 +191,7 @@ namespace CentauriCore.Blackjack
 
             bool isLocalActive = isRunning && PlayerController.isOwner && ctrl.localGameActive;
             bool blinking = IsBlinking();
-            if (PanelRoot != null)
+            if (PanelRoot != null && PanelRoot != gameObject)
             {
                 PanelRoot.SetActive(isLocalActive || blinking);
             }
@@ -207,9 +208,12 @@ namespace CentauriCore.Blackjack
                 if (DeclineEarlySurrenderButton != null) DeclineEarlySurrenderButton.gameObject.SetActive(false);
                 if (InsuranceYesButton != null) InsuranceYesButton.gameObject.SetActive(false);
                 if (InsuranceNoButton != null) InsuranceNoButton.gameObject.SetActive(false);
+                if (PhaseStatusLabel != null) PhaseStatusLabel.text = "";
+                if (HandsSummaryLabel != null) HandsSummaryLabel.text = "";
                 return;
             }
 
+            bool awaitingAck = PlayerController.HasUnacknowledgedAction();
             int phase = ctrl.RoundPhase;
             bool isCutPhase = phase == Controller.PHASE_CUT_DECK;
             bool isMyCut = isCutPhase && ctrl.CutterSeatIndex == PlayerController.PlayerNum;
@@ -229,7 +233,7 @@ namespace CentauriCore.Blackjack
             {
                 bool showHit = (isPlayerTurn && canHit) || IsButtonBlinking(HitNormalButton);
                 HitNormalButton.gameObject.SetActive(showHit);
-                HitNormalButton.interactable = isPlayerTurn && canHit;
+                HitNormalButton.interactable = isPlayerTurn && canHit && !awaitingAck;
             }
 
             if (HitSplitButton != null)
@@ -241,28 +245,28 @@ namespace CentauriCore.Blackjack
             {
                 bool showStand = isPlayerTurn || IsButtonBlinking(StandButton);
                 StandButton.gameObject.SetActive(showStand);
-                StandButton.interactable = isPlayerTurn;
+                StandButton.interactable = isPlayerTurn && !awaitingAck;
             }
 
             if (DoubleButton != null)
             {
                 bool showDouble = (isPlayerTurn && canDouble) || IsButtonBlinking(DoubleButton);
                 DoubleButton.gameObject.SetActive(showDouble);
-                DoubleButton.interactable = isPlayerTurn && canDouble;
+                DoubleButton.interactable = isPlayerTurn && canDouble && !awaitingAck;
             }
 
             if (SplitButton != null)
             {
                 bool showSplit = (isPlayerTurn && canSplit) || IsButtonBlinking(SplitButton);
                 SplitButton.gameObject.SetActive(showSplit);
-                SplitButton.interactable = isPlayerTurn && canSplit;
+                SplitButton.interactable = isPlayerTurn && canSplit && !awaitingAck;
             }
 
             if (SurrenderButton != null)
             {
                 bool showLateSurr = (isPlayerTurn && canSurr) || IsButtonBlinking(SurrenderButton);
                 SurrenderButton.gameObject.SetActive(showLateSurr);
-                SurrenderButton.interactable = isPlayerTurn && canSurr;
+                SurrenderButton.interactable = isPlayerTurn && canSurr && !awaitingAck;
             }
 
             if (PreTurnRoot != null)
@@ -274,27 +278,27 @@ namespace CentauriCore.Blackjack
             {
                 bool showEarlySurr = (isEarlySurrenderPhase && canSurr) || IsButtonBlinking(EarlySurrenderButton);
                 EarlySurrenderButton.gameObject.SetActive(showEarlySurr);
-                EarlySurrenderButton.interactable = isEarlySurrenderPhase && canSurr;
+                EarlySurrenderButton.interactable = isEarlySurrenderPhase && canSurr && !awaitingAck;
             }
 
             if (DeclineEarlySurrenderButton != null)
             {
                 bool showDecline = (isEarlySurrenderPhase && canDeclineEarly) || IsButtonBlinking(DeclineEarlySurrenderButton);
                 DeclineEarlySurrenderButton.gameObject.SetActive(showDecline);
-                DeclineEarlySurrenderButton.interactable = isEarlySurrenderPhase && canDeclineEarly;
+                DeclineEarlySurrenderButton.interactable = isEarlySurrenderPhase && canDeclineEarly && !awaitingAck;
             }
 
             if (InsuranceYesButton != null)
             {
                 bool showBuyIns = (isInsurancePhase && canBuyIns) || IsButtonBlinking(InsuranceYesButton);
                 InsuranceYesButton.gameObject.SetActive(showBuyIns);
-                InsuranceYesButton.interactable = isInsurancePhase && canBuyIns;
+                InsuranceYesButton.interactable = isInsurancePhase && canBuyIns && !awaitingAck;
             }
             if (InsuranceNoButton != null)
             {
                 bool showNoIns = (isInsurancePhase && canInsDecision) || IsButtonBlinking(InsuranceNoButton);
                 InsuranceNoButton.gameObject.SetActive(showNoIns);
-                InsuranceNoButton.interactable = isInsurancePhase && canInsDecision;
+                InsuranceNoButton.interactable = isInsurancePhase && canInsDecision && !awaitingAck;
             }
 
             if (InsuranceYesLabel != null && canInsDecision)

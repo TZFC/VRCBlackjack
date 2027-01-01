@@ -58,6 +58,10 @@ namespace CentauriCore.Blackjack
             if (ActiveRules == null || ActiveRules.Length != BlackjackRuleConfig.RULE_COUNT)
             {
                 ActiveRules = BlackjackRuleConfig.CreateClassicRules();
+                if (Deck != null)
+                {
+                    ActiveRules[BlackjackRuleConfig.RULE_DECK_COUNT] = BlackjackShoe.ClampDeckCount(Deck.NumberOfDecks);
+                }
                 ActivePresetName = BlackjackRuleConfig.PRESET_CLASSIC_NAME;
             }
             else
@@ -91,6 +95,11 @@ namespace CentauriCore.Blackjack
         {
             EnsureInitialized();
             if (GameController == null) return true;
+            if (!GameController.CanChangeSettings)
+            {
+                SetStatus("Table settings are locked.");
+                return false;
+            }
             if (!Networking.IsOwner(GameController.gameObject))
             {
                 SetStatus("Take dealer ownership to edit rules.");

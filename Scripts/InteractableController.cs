@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -71,6 +71,7 @@ namespace CentauriCore.Blackjack
                 Remove5.Active = false;
                 
                 SetActiveState(false);
+                return;
             }
             else
             {
@@ -81,7 +82,7 @@ namespace CentauriCore.Blackjack
             var gameActive = Controller.localGameActive;
             var usingChips = Controller.UsingChips;
 
-            JoinGame.Active = !isOwner && !gameActive;
+            JoinGame.Active = !isOwner && !Player.IsActive && !gameActive;
             Stand.Active = isOwner && gameActive && Player.myTurn;
             Split.Active = isOwner && gameActive && Player.myTurn && Player.CanSplitCurrentHand();
             HitSplit.Active = isOwner && gameActive && Player.myTurn && Player.HasSplit && Player.CanHitCurrentHand();

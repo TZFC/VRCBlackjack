@@ -134,9 +134,77 @@ namespace CentauriCore.Blackjack
             return decks < 0.25f ? 0.25f : decks;
         }
 
+        public static int GetMinimumOpeningCards(int activeSeatCount)
+        {
+            int seats = activeSeatCount < 1 ? 1 : activeSeatCount;
+            return seats * 2 + 2;
+        }
+
+        /// <summary>
+        /// Builds an ordered shoe of all remaining copies across deckCount decks after excluding
+        /// cards currently in play (excludedCards[0..excludedCount-1]).
+        /// </summary>
+        public static int[] BuildRemainingShoeExcludingCards(int deckCount, int[] excludedCards, int excludedCount)
+        {
+            int decks = ClampDeckCount(deckCount);
+            int[] used = new int[BlackjackCard.CARDS_PER_DECK];
+
+            if (excludedCards != null && excludedCount > 0)
+            {
+                int limit = excludedCount < excludedCards.Length ? excludedCount : excludedCards.Length;
+                for (int i = 0; i < limit; i++)
+                {
+                    int card = excludedCards[i];
+                    if (card >= 0 && card < BlackjackCard.CARDS_PER_DECK)
+                    {
+                        used[card]++;
+                    }
+                }
+            }
+
+            int remainingTotal = 0;
+            for (int c = 0; c < BlackjackCard.CARDS_PER_DECK; c++)
+            {
+                int left = decks - used[c];
+                if (left > 0) remainingTotal += left;
+            }
+
+            if (remainingTotal <= 0)
+            {
+                return BuildOrderedShoe(decks);
+            }
+
+            int[] shoe = new int[remainingTotal];
+            int idx = 0;
+            for (int c = 0; c < BlackjackCard.CARDS_PER_DECK; c++)
+            {
+                int left = decks - used[c];
+                for (int k = 0; k < left; k++)
+                {
+                    shoe[idx] = c;
+                    idx++;
+                }
+            }
+            return shoe;
+        }
+
         public static float GetTrueCount(int runningCount, int totalCards, int dealtCards)
         {
             return runningCount / GetDecksRemaining(totalCards, dealtCards);
+        }
+
+        /// <summary>
+        /// Truncates a floating-point true count toward zero to integer tenths so display formatting
+        /// never rounds up across integer strategy deviation thresholds (e.g. +2.96 -> +2.9, -0.96 -> -0.9).
+        /// </summary>
+        public static int TruncateTrueCountTenths(float trueCount)
+        {
+            float scaled = trueCount * 10f;
+            if (scaled >= 0f)
+            {
+                return (int)(scaled + 0.00001f);
+            }
+            return (int)(scaled - 0.00001f);
         }
     }
 }

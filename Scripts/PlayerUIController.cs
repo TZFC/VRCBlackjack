@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright 2022 CentauriCore
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -47,6 +47,8 @@ namespace CentauriCore.Blackjack
         private bool isDealer;
         private Controller BlackjackController;
         private bool isStood;
+        private int _standGen = 0;
+        private int _pendingStandGen = 0;
 
 
         private void Start()
@@ -164,6 +166,7 @@ namespace CentauriCore.Blackjack
             DealerUIAnimator.SetBool("NormalBust", false);
             DealerUIAnimator.SetBool("SplitBust", false);
             DealerUIAnimator.CrossFadeInFixedTime("Active.PlayerDealerIdleOff", 0f);
+            _standGen++;
             isStood = false;
             SetWantToHitNormal(false);
             SetWantToHitSplit(false);
@@ -243,6 +246,8 @@ namespace CentauriCore.Blackjack
 
             if (!isStood && BlackjackController.localGameActive)
             {
+                _standGen++;
+                _pendingStandGen = _standGen;
                 SendCustomEventDelayedSeconds(nameof(StandDelayed), 0.75f);
                 isStood = true;
             }
@@ -250,6 +255,7 @@ namespace CentauriCore.Blackjack
 
         public void StandDelayed()
         {
+            if (_pendingStandGen != _standGen) return;
             SetWantToHitNormal(false);
             SetWantToHitSplit(false);
             DealerUIAnimator.SetTrigger("Deactivate");

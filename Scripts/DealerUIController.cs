@@ -34,6 +34,7 @@ namespace CentauriCore.Blackjack
         public TextMeshProUGUI DeckCountManual;
         [Space]
         public GameObject NotOwnerUI;
+        public GameObject EmergencyTakeoverUI;
         [Space]
         public Animator TableUIAnimator;
         [Space] 
@@ -138,14 +139,19 @@ namespace CentauriCore.Blackjack
                 #region UI Stuff
 
             var gameState = BlackjackController.localGameActive;
+            bool heartbeatStale = gameState && BlackjackController.IsOwnerHeartbeatStale();
             ManualOwnerUI.SetActive(isOwner && BlackjackController.ManualPlay && !gameState);
             OwnerSlider.SetActive(isOwner && BlackjackController.ManualPlay && gameState);
             
             DeckSubtractArrow.SetActive(BlackjackController.Deck.NumberOfDecks > 1);
             DeckSubtractArrowManual.SetActive(DeckSubtractArrow.activeSelf);
             
-            NotOwnerUI.SetActive(!isOwner && !gameState);
-            ManualNotOwnerUI.SetActive(!isOwner && !gameState && BlackjackController.ManualPlay);
+            NotOwnerUI.SetActive(!isOwner && (!gameState || heartbeatStale));
+            ManualNotOwnerUI.SetActive(!isOwner && (!gameState || heartbeatStale) && BlackjackController.ManualPlay);
+            if (EmergencyTakeoverUI != null)
+            {
+                EmergencyTakeoverUI.SetActive(!isOwner && heartbeatStale);
+            }
 
             DeckCount.text = Deck.NumberOfDecks.ToString();
             DeckCountManual.text = DeckCount.text;
@@ -237,6 +243,10 @@ namespace CentauriCore.Blackjack
             
                 NotOwnerUI.SetActive(false);
                 ManualNotOwnerUI.SetActive(false);
+                if (EmergencyTakeoverUI != null)
+                {
+                    EmergencyTakeoverUI.SetActive(false);
+                }
 
                 ManualOwnerSettings.SetActive(false);
 

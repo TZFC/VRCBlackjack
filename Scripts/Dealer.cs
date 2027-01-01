@@ -53,6 +53,8 @@ namespace CentauriCore.Blackjack
         private GameObject flippedCard;
         private bool _localHoleRevealed = false;
         private bool _holeCardCounted = false;
+        private int _dealerGen = 0;
+        private int _pendingDealerPlayGen = 0;
 
         private void Start()
         {
@@ -117,8 +119,9 @@ namespace CentauriCore.Blackjack
 
         public void GlobalStartFirstCard()
         {
-            if (Networking.IsOwner(gameObject))
+            if (Networking.IsOwner(gameObject) && GameController != null && GameController.RoundPhase == Controller.PHASE_DEALING)
             {
+                if (SyncedCardCount != 0) return;
                 SyncedDealsHoleUpfront = BlackjackRulesEngine.DealerDealsHoleCardUpfront(GetRules());
                 HoleCardRevealed = !SyncedDealsHoleUpfront;
                 OwnerDrawCard();
@@ -127,9 +130,10 @@ namespace CentauriCore.Blackjack
 
         public void GlobalStartSecondCard()
         {
-            if (Networking.IsOwner(gameObject))
+            if (Networking.IsOwner(gameObject) && GameController != null && GameController.RoundPhase == Controller.PHASE_DEALING)
             {
                 if (!SyncedDealsHoleUpfront) return; // ENHC: dealer does not take 2nd card upfront
+                if (SyncedCardCount != 1) return;
                 OwnerDrawCard();
             }
         }
@@ -157,12 +161,27 @@ namespace CentauriCore.Blackjack
         public void StartDealerPlay()
         {
             if (!Networking.IsOwner(gameObject)) return;
+            if (GameController == null || GameController.RoundPhase != Controller.PHASE_DEALER_TURN) return;
+            _dealerGen++;
+            DealerPlay();
+        }
+
+        private void ScheduleDealerPlayStep(float delaySeconds)
+        {
+            _pendingDealerPlayGen = _dealerGen;
+            SendCustomEventDelayedSeconds(nameof(_DealerPlayDelayedStep), delaySeconds);
+        }
+
+        public void _DealerPlayDelayedStep()
+        {
+            if (_pendingDealerPlayGen != _dealerGen) return;
             DealerPlay();
         }
 
         public void DealerPlay()
         {
             if (!Networking.IsOwner(gameObject)) return;
+            if (GameController == null || GameController.RoundPhase != Controller.PHASE_DEALER_TURN) return;
 
             int[] rules = GetRules();
 
@@ -170,29 +189,30 @@ namespace CentauriCore.Blackjack
             if (SyncedDealsHoleUpfront && SyncedCardCount >= 2 && !HoleCardRevealed)
             {
                 RevealHoleCard();
-                SendCustomEventDelayedSeconds(nameof(DealerPlay), 1f);
+                ScheduleDealerPlayStep(1f);
                 return;
             }
 
             // 2) Check whether dealer actually needs to draw any more cards
-            bool anyLiveNonBj = GameController != null && GameController.AnyLiveNonBjNonSurrenderedHand();
-            bool anyNaturalBj = GameController != null && GameController.AnyNaturalBjHand();
+            bool anyLiveNonBj = GameController.AnyLiveNonBjNonSurrenderedHand();
+            bool anyNaturalBj = GameController.AnyNaturalBjHand();
+            bool anyInsurance = GameController.AnyInsuranceBet();
 
-            if (!BlackjackRulesEngine.ShouldDealerDrawCards(anyLiveNonBj, anyNaturalBj, rules))
+            if (!BlackjackRulesEngine.ShouldDealerDrawCards(anyLiveNonBj, anyNaturalBj, anyInsurance, rules))
             {
                 FinishDealerSequence();
                 return;
             }
 
-            // 3) In ENHC / ENHC-OBO, dealer still has only 1 card so must draw card #2 even if only natural BJs exist
+            // 3) In ENHC / ENHC-OBO, dealer still has only 1 card so must draw card #2 for natural BJs or insurance
             if (SyncedCardCount == 1)
             {
                 OwnerDrawCard();
-                if (GameController != null && GameController.AudioController != null)
+                if (GameController.AudioController != null)
                 {
                     GameController.AudioController.PlayDrawCard();
                 }
-                SendCustomEventDelayedSeconds(nameof(DealerPlay), 0.7f);
+                ScheduleDealerPlayStep(0.7f);
                 return;
             }
 
@@ -203,11 +223,11 @@ namespace CentauriCore.Blackjack
                 BlackjackRulesEngine.ShouldDealerHit(SyncedCardIndices, SyncedCardCount, rules))
             {
                 OwnerDrawCard();
-                if (GameController != null && GameController.AudioController != null)
+                if (GameController.AudioController != null)
                 {
                     GameController.AudioController.PlayDrawCard();
                 }
-                SendCustomEventDelayedSeconds(nameof(DealerPlay), 0.55f);
+                ScheduleDealerPlayStep(0.55f);
                 return;
             }
 
@@ -369,6 +389,7 @@ namespace CentauriCore.Blackjack
         public void ResetEverything()
         {
             Debug.Log("Resetting Dealer!");
+            _dealerGen++;
 
             DestroySpawnedCards();
             ClearCardIndicesArray();

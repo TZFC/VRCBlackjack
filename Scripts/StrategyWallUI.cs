@@ -17,15 +17,15 @@ namespace CentauriCore.Blackjack
         public CanvasGroup ToggleButtonCanvasGroup;
         public TextMeshProUGUI HeaderInfoLabel;
 
-        // Row-major flattened arrays of length 290:
-        // Hard Totals: 11 rows (17+, 16, 15, 14, 13, 12, 11, 10, 9, 8, 5-7) x 10 cols = 110 [0..109]
-        // Soft Totals: 8 rows  (A9, A8, A7, A6, A5, A4, A3, A2)                x 10 cols = 80  [110..189]
-        // Pair Splits: 10 rows (AA, 10-10, 99, 88, 77, 66, 55, 44, 33, 22)     x 10 cols = 100 [190..289]
+        // Row-major flattened arrays of length 300:
+        // Hard Totals: 12 rows (18+, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 5-7) x 10 cols = 120 [0..119]
+        // Soft Totals: 8 rows  (A9, A8, A7, A6, A5, A4, A3, A2)                x 10 cols = 80  [120..199]
+        // Pair Splits: 10 rows (AA, 10-10, 99, 88, 77, 66, 55, 44, 33, 22)     x 10 cols = 100 [200..299]
         public Image[] CellBackgrounds;
         public TextMeshProUGUI[] CellLabels;
 
         private const int COLS = 10;
-        private const int HARD_ROWS = 11;
+        private const int HARD_ROWS = 12;
         private const int SOFT_ROWS = 8;
         private const int PAIR_ROWS = 10;
         private const int TOTAL_CELLS = (HARD_ROWS + SOFT_ROWS + PAIR_ROWS) * COLS;
@@ -35,7 +35,10 @@ namespace CentauriCore.Blackjack
         private bool _visible = false;
         private float _nextCheckTime = 0f;
         private string _lastRuleSig = "";
-        private int _lastTrueTenths = -99999;
+        private int _lastRunningCount = -99999;
+        private int _lastVisibleDealt = -99999;
+        private int _lastTotalShoeCards = -99999;
+        private bool _hasCachedState = false;
 
         private void Start()
         {
@@ -127,24 +130,35 @@ namespace CentauriCore.Blackjack
                 ? RulesManager.ActivePresetName
                 : BlackjackRuleConfig.PRESET_CLASSIC_NAME;
 
+            int runningCount = Deck != null ? Deck.RunningCount : 0;
+            int visibleDealt = Deck != null ? Deck.VisibleCardsDealt : 0;
+            int totalShoeCards = Deck != null ? Deck.GetTotalShoeCards() : 0;
             float tc = Deck != null ? Deck.GetTrueCount() : 0f;
-            int trueTenths = Mathf.RoundToInt(tc * 10f);
+            int truncTenths = BlackjackShoe.TruncateTrueCountTenths(tc);
             string ruleSig = presetName + "|" + BlackjackRuleConfig.SerializeRules(rules);
 
-            if (!force && trueTenths == _lastTrueTenths && ruleSig == _lastRuleSig)
+            if (!force
+                && _hasCachedState
+                && runningCount == _lastRunningCount
+                && visibleDealt == _lastVisibleDealt
+                && totalShoeCards == _lastTotalShoeCards
+                && ruleSig == _lastRuleSig)
             {
                 return;
             }
 
-            _lastTrueTenths = trueTenths;
+            _hasCachedState = true;
+            _lastRunningCount = runningCount;
+            _lastVisibleDealt = visibleDealt;
+            _lastTotalShoeCards = totalShoeCards;
             _lastRuleSig = ruleSig;
 
-            UpdateHeaderLabel(presetName, rules, tc, trueTenths);
+            UpdateHeaderLabel(presetName, rules, tc, truncTenths);
 
-            // 1. Hard Totals (rows 0..10): 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 6
+            // 1. Hard Totals (rows 0..11): 18+, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 6
             for (int r = 0; r < HARD_ROWS; r++)
             {
-                int hardTotal = r <= 9 ? (17 - r) : 6;
+                int hardTotal = r <= 10 ? (18 - r) : 6;
                 for (int c = 0; c < COLS; c++)
                 {
                     int up = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(c);

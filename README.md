@@ -18,15 +18,25 @@ This project was developed under tight constraints (VRChat UdonSharp and network
 ---
 ## Setup Instructions
 
-1) Drag and drop the "Blackjack System" prefab into the root of your hierarchy! It will automatically unpack, and we will be using this for all modifications to the tables!
+1) Drag and drop the `Blackjack System` prefab into the root of your hierarchy! It will automatically unpack, and we will be using this for all modifications to the tables.
 
-2) Add however many tables you'd like! I recommend keeping it at or below 4! The more tables you have, the greater the network load!
+2) Add however many tables you'd like (recommended: 1 to 4 to keep network load low).
 
-3) Modify individual table options. In the controller, you can modify chip usage globally, or change it per table! You can also change the amount of decks, the usage of "Helpers" which show card values, and the ability to change settings during runtime!
+3) Configure individual table options from the `Blackjack System` root inspector (`BlackjackWorldController`): global chip toggle (`UseChipSystem`), per-table `UsingChips` (preserved when global chips are enabled), deck count (seeded into `BlackjackRulesManager` on start), helper displays, and `CanChangeSettings` (respected by both the dealer UI and the runtime Rules Panel).
 
-4) Press the select button on the tables and move them to wherever in your world that you'd like! DO NOT DISABLE THEM! Having the table disabled on start can and will cause initialization issues! If you'd like to disable the table to improve performance, do it during runtime after start so that the scripts will properly initialize!
+4) Move tables where you want them while keeping them enabled on start so every UdonSharp script initializes cleanly.
 
-5) Success! You're good to go have fun and play Blackjack!
+5) The shipped `Blackjack.prefab` and `Player 0.prefab` already include the Cut Deck visual, Action UI (`Next Hand`, `Double`, `Split`, `Surrender`, `Insurance`), Rules Panel, Shoe & Count Indicator, Strategy Wall (with separate `18+` and `17` hard rows), and Emergency Take Over & Reset control. If you modify prefab layout builders, run `Tools > VRCBlackjack > Setup Rules & Action UI on Prefabs` in Unity Editor to regenerate them.
+
+---
+
+## Validation & Runtime Notes
+
+- **Phase Deadlines & Sit-Out:** Cut Deck, Early Surrender, Insurance, and Player Turns all use server-time deadlines (`Controller.PhaseDeadlineServerTime`) with configurable timeout seconds and countdown text on `Player.Timer`. Timed-out seats auto-resolve (50% cut, decline, or stand) and sit out subsequent rounds until they act or click `NEXT HAND`.
+- **Owner Recovery:** During active rounds the table owner publishes `OwnerHeartbeatServerTime` every 2 seconds. If the owner stalls past the stale threshold, non-owners see the emergency Take Over & Reset button to claim the table (`Controller`, `Dealer`, `Deck`, `RulesManager`) and reset cleanly.
+- **EditMode Tests:** Run Unity Test Runner (EditMode) filtered to `CentauriCore.Blackjack.Tests` to validate rules, payouts, shoe rebuild, advisor divergences, and true-count truncation.
+- **Cut Deck Fallback:** If an active cutter seat lacks a `CutDeckVisual`, the shoe auto-cuts at 50% instead of waiting indefinitely.
+
 ---
 
 ## Important Notes

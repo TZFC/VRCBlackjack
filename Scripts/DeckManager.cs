@@ -109,17 +109,28 @@ namespace CentauriCore.Blackjack
 
         /// <summary>
         /// Called at the start of a round. Only reshuffles when shoe is empty, uninitialized,
-        /// deck count changed, or penetration cut-card threshold has been reached.
+        /// deck count changed, marked for cut after a mid-round rebuild, below minimum opening cards,
+        /// or penetration cut-card threshold has been reached.
         /// Returns true if the newly shuffled shoe requires a player cut + dealer burn card.
         /// </summary>
         public bool EnsureShoeReadyForNewRound()
         {
+            return EnsureShoeReadyForNewRound(1);
+        }
+
+        public bool EnsureShoeReadyForNewRound(int activeSeatCount)
+        {
             if (!Networking.IsOwner(gameObject)) return false;
 
             int targetDecks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            int fullShoeLen = targetDecks * BlackjackCard.CARDS_PER_DECK;
+            int minOpeningCards = BlackjackShoe.GetMinimumOpeningCards(activeSeatCount);
+
             if (ShoeCards == null ||
-                ShoeCards.Length != targetDecks * BlackjackCard.CARDS_PER_DECK ||
+                ShoeCards.Length != fullShoeLen ||
                 ShoeDeckCount != targetDecks ||
+                ShoeNeedsCut ||
+                GetCardsRemaining() < minOpeningCards ||
                 BlackjackShoe.NeedsReshuffle(ShoeCards.Length, ShoeDrawIndex, PenetrationPercent))
             {
                 BuildAndShuffleShoe();
@@ -202,7 +213,14 @@ namespace CentauriCore.Blackjack
         {
             if (ShoeCards == null || ShoeCards.Length == 0 || ShoeDrawIndex >= ShoeCards.Length)
             {
-                BuildAndShuffleShoe();
+                if (GameController != null && GameController.GameActive)
+                {
+                    RebuildShoeMidRound();
+                }
+                else
+                {
+                    BuildAndShuffleShoe();
+                }
             }
 
             int cardIndex = ShoeCards[ShoeDrawIndex];
@@ -220,13 +238,109 @@ namespace CentauriCore.Blackjack
         {
             if (ShoeCards == null || ShoeCards.Length == 0 || ShoeDrawIndex >= ShoeCards.Length)
             {
-                BuildAndShuffleShoe();
+                if (GameController != null && GameController.GameActive)
+                {
+                    RebuildShoeMidRound();
+                }
+                else
+                {
+                    BuildAndShuffleShoe();
+                }
             }
 
             int cardIndex = ShoeCards[ShoeDrawIndex];
             ShoeDrawIndex++;
             RequestSerialization();
             return cardIndex;
+        }
+
+        /// <summary>
+        /// Rebuilds the shoe mid-round excluding all cards currently in play on the table,
+        /// recomputes visible count from visible in-play cards, and schedules a cut for the next round.
+        /// </summary>
+        private void RebuildShoeMidRound()
+        {
+            int decks = BlackjackShoe.ClampDeckCount(NumberOfDecks);
+            int maxInPlay = 7 * BlackjackRulesEngine.MAX_HANDS * BlackjackRulesEngine.MAX_CARDS_PER_HAND + 11;
+            int[] inPlayCards = new int[maxInPlay];
+            int inPlayCount = 0;
+            int visibleCount = 0;
+            int visibleRunning = 0;
+
+            if (GameController != null)
+            {
+                GameController.EnsureArraysInitialized();
+                int[] activeHands = GameController.SeatActiveHandCount;
+                int[] handCounts = GameController.SeatHandCardCounts;
+                int[] seatCards = GameController.SeatHandCards;
+                int cardsPerSeat = BlackjackRulesEngine.MAX_HANDS * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
+
+                if (activeHands != null && handCounts != null && seatCards != null)
+                {
+                    for (int s = 0; s < activeHands.Length && s < 7; s++)
+                    {
+                        if ((GameController.SeatFlags[s] & Controller.SEAT_FLAG_ACTIVE_IN_ROUND) == 0) continue;
+                        int hCount = activeHands[s];
+                        for (int h = 0; h < hCount && h < BlackjackRulesEngine.MAX_HANDS; h++)
+                        {
+                            int slot = s * BlackjackRulesEngine.MAX_HANDS + h;
+                            int cCount = handCounts[slot];
+                            int baseOffset = s * cardsPerSeat + h * BlackjackRulesEngine.MAX_CARDS_PER_HAND;
+                            for (int c = 0; c < cCount && c < BlackjackRulesEngine.MAX_CARDS_PER_HAND; c++)
+                            {
+                                int cardIdx = seatCards[baseOffset + c];
+                                if (cardIdx >= 0 && cardIdx < BlackjackCard.CARDS_PER_DECK && inPlayCount < maxInPlay)
+                                {
+                                    inPlayCards[inPlayCount] = cardIdx;
+                                    inPlayCount++;
+                                    visibleCount++;
+                                    visibleRunning += BlackjackCard.GetHiLoValue(cardIdx);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Dealer dealer = GameController.Dealer;
+                if (dealer != null && dealer.SyncedCardIndices != null)
+                {
+                    for (int i = 0; i < dealer.SyncedCardCount && i < dealer.SyncedCardIndices.Length; i++)
+                    {
+                        int cardIdx = dealer.SyncedCardIndices[i];
+                        if (cardIdx >= 0 && cardIdx < BlackjackCard.CARDS_PER_DECK && inPlayCount < maxInPlay)
+                        {
+                            inPlayCards[inPlayCount] = cardIdx;
+                            inPlayCount++;
+
+                            bool isHiddenHole = (i == 0 && dealer.SyncedDealsHoleUpfront && !dealer.HoleCardRevealed);
+                            if (!isHiddenHole)
+                            {
+                                visibleCount++;
+                                visibleRunning += BlackjackCard.GetHiLoValue(cardIdx);
+                            }
+                        }
+                    }
+                }
+            }
+
+            ShoeDeckCount = decks;
+            ShoeCards = BlackjackShoe.BuildRemainingShoeExcludingCards(decks, inPlayCards, inPlayCount);
+
+            for (int i = ShoeCards.Length - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int tmp = ShoeCards[i];
+                ShoeCards[i] = ShoeCards[j];
+                ShoeCards[j] = tmp;
+            }
+
+            ShoeDrawIndex = 0;
+            VisibleCardsDealt = visibleCount;
+            RunningCount = visibleRunning;
+            ShoeNeedsCut = true;
+            ShoeWasBurned = false;
+            LastBurnedCard = -1;
+            LastCutIndex = 0;
         }
 
         /// <summary>
@@ -250,6 +364,10 @@ namespace CentauriCore.Blackjack
 
         public int GetTotalShoeCards()
         {
+            if (ShoeDeckCount > 0)
+            {
+                return BlackjackShoe.ClampDeckCount(ShoeDeckCount) * BlackjackCard.CARDS_PER_DECK;
+            }
             if (ShoeCards == null || ShoeCards.Length == 0)
             {
                 return BlackjackShoe.ClampDeckCount(NumberOfDecks) * BlackjackCard.CARDS_PER_DECK;

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c333ccfdd0cbdbc4ca30cef2dd6e6b9b, type: 3}
   m_Name: InteractableController
   m_EditorClassIdentifier: 
-  serializedUdonProgramAsset: {fileID: 11400000, guid: d38b9ca9e198ce4469c226136d57d078,
+  serializedUdonProgramAsset: {fileID: 11400000, guid: e984a6f140f624040ae2a74739f781d9,
     type: 2}
   udonAssembly: 
   assemblyError: 

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c333ccfdd0cbdbc4ca30cef2dd6e6b9b, type: 3}
   m_Name: DistanceOptimizer
   m_EditorClassIdentifier: 
-  serializedUdonProgramAsset: {fileID: 11400000, guid: fb64dc7dfba668f4a8087e4d20f08c2e,
+  serializedUdonProgramAsset: {fileID: 11400000, guid: 011b7d3543c1e6a478bf08847ef09896,
     type: 2}
   udonAssembly: 
   assemblyError: 

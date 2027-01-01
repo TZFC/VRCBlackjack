@@ -52,6 +52,7 @@ namespace CentauriCore.Blackjack
                 foreach (var player in Players)
                 {
                     player.isRunningProperty = true;
+                    if (player.ActionUI != null) player.ActionUI.RefreshView();
                 }
 
                 DealerUI.Running = true;
@@ -88,6 +89,7 @@ namespace CentauriCore.Blackjack
             foreach (var playerScript in Players)
             {
                 playerScript.isRunningProperty = true;
+                if (playerScript.ActionUI != null) playerScript.ActionUI.RefreshView();
             }
             
             DealerUI.Running = true;

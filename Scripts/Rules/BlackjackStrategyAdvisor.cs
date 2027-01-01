@@ -527,7 +527,8 @@ namespace CentauriCore.Blackjack
             int[] cards = new int[2];
             int r1;
             int r2;
-            if (hardTotal >= 17) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_7; }
+            if (hardTotal >= 18) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_8; }
+            else if (hardTotal == 17) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_7; }
             else if (hardTotal == 16) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_6; }
             else if (hardTotal == 15) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_5; }
             else if (hardTotal == 14) { r1 = BlackjackCard.RANK_10; r2 = BlackjackCard.RANK_4; }

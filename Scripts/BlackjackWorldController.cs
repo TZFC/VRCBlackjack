@@ -1,4 +1,4 @@
-﻿
+
 using System;
 using UdonSharp;
 using UnityEngine;
@@ -36,10 +36,13 @@ namespace CentauriCore.Blackjack
                         table.ChipController = ChipController;
                     }
 
-                    table.UsingChips = ChipController.UseChipSystem;
-                    if (Networking.IsOwner(table.gameObject))
+                    if (!ChipController.UseChipSystem)
                     {
-                        table.RequestSerialization();
+                        table.UsingChips = false;
+                        if (Networking.IsOwner(table.gameObject))
+                        {
+                            table.RequestSerialization();
+                        }
                     }
                 }
             }

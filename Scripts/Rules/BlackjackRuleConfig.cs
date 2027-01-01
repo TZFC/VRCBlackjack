@@ -65,6 +65,14 @@ namespace CentauriCore.Blackjack
         public const int MAX_CUSTOM_PRESETS = 32;
         public const int MAX_PRESET_NAME_LENGTH = 24;
 
+        // Default blocking-phase timeouts and owner-heartbeat thresholds (seconds)
+        public const float DEFAULT_CUT_DECK_TIMEOUT_SECONDS = 20f;
+        public const float DEFAULT_EARLY_SURRENDER_TIMEOUT_SECONDS = 15f;
+        public const float DEFAULT_INSURANCE_TIMEOUT_SECONDS = 15f;
+        public const float DEFAULT_PLAYER_TURN_TIMEOUT_SECONDS = 30f;
+        public const float DEFAULT_OWNER_HEARTBEAT_INTERVAL_SECONDS = 2f;
+        public const float DEFAULT_OWNER_HEARTBEAT_STALE_SECONDS = 12f;
+
         /// <summary>
         /// Classic preset: Stay S17, allow all actions after splitting Aces (RSA, DASA, HASA),
         /// Late Surrender, 3:2 Blackjack, DAS, Double Any 2, Max 4 hands, American Peek, 6 decks, 75% pen.

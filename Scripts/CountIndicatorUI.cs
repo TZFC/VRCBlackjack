@@ -67,7 +67,7 @@ namespace CentauriCore.Blackjack
             int total = Deck.GetTotalShoeCards();
             int running = Deck.RunningCount;
             float trueCount = Deck.GetTrueCount();
-            int trueTenths = Mathf.RoundToInt(trueCount * 10f);
+            int trueTenths = BlackjackShoe.TruncateTrueCountTenths(trueCount);
 
             if (!force
                 && _initialized

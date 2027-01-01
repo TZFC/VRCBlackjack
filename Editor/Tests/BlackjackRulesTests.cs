@@ -863,6 +863,103 @@ namespace CentauriCore.Blackjack.Tests
             Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetHardCellCode(12, aceCol, early, 0f));
         }
 
+        [Test]
+        public void StrategyWall_Hard17VsHard18_DivergeUnderH17LateSurrenderVsAce()
+        {
+            int[] h17LateSurr = BlackjackRuleConfig.CreateVegasRules();
+            h17LateSurr[BlackjackRuleConfig.RULE_SURRENDER] = BlackjackRuleConfig.SURRENDER_LATE;
+            int aceCol = BlackjackStrategyAdvisor.GetDealerUpcardIndexForColumn(9);
+
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_SURRENDER, BlackjackStrategyAdvisor.GetHardCellCode(17, aceCol, h17LateSurr, 0f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.CELL_STAND, BlackjackStrategyAdvisor.GetHardCellCode(18, aceCol, h17LateSurr, 0f));
+        }
+
+        [Test]
+        public void OboDouble_PreservesOriginalBetAgainstDealerBlackjack()
+        {
+            int[] obo = BlackjackRuleConfig.CreateClassicRules();
+            obo[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC_OBO;
+
+            int[] p19 = Hand(Card(BlackjackCard.RANK_10), Card(BlackjackCard.RANK_9));
+            int[] dealerBj = Hand(Card(BlackjackCard.RANK_ACE), Card(BlackjackCard.RANK_KING));
+
+            int originalBet = 20;      // 10 chips
+            int doubledHandBet = 40;   // 20 chips after doubling
+
+            // Even after doubling, ENHC-OBO loses only the original 20 half-chips (10 chips) vs dealer natural BJ
+            int netHand0 = BlackjackRulesEngine.SettleHand(p19, 0, 2, false, false, true, false, originalBet, doubledHandBet, dealerBj, 2, obo);
+            Assert.AreEqual(-originalBet, netHand0);
+
+            // Additional split hand loses 0 under ENHC-OBO
+            int netSplitHand = BlackjackRulesEngine.SettleHand(p19, 0, 2, true, true, false, false, originalBet, originalBet, dealerBj, 2, obo);
+            Assert.AreEqual(0, netSplitHand);
+        }
+
+        [Test]
+        public void EnhcInsurance_ForcesDealerSecondCardEvenWhenAllHandsBust()
+        {
+            int[] enhc = BlackjackRuleConfig.CreateClassicRules();
+            enhc[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_ENHC;
+
+            int[] peek = BlackjackRuleConfig.CreateClassicRules();
+            peek[BlackjackRuleConfig.RULE_DEALER_PEEK] = BlackjackRuleConfig.PEEK_AMERICAN;
+
+            Assert.IsTrue(BlackjackRulesEngine.ShouldDealerDrawCards(false, false, true, enhc));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerDrawCards(false, false, false, enhc));
+            Assert.IsFalse(BlackjackRulesEngine.ShouldDealerDrawCards(false, false, true, peek));
+        }
+
+        [Test]
+        public void Shoe_MidRoundRebuild_ExcludesInPlayCardsAndChecksMinimumOpening()
+        {
+            Assert.AreEqual(4, BlackjackShoe.GetMinimumOpeningCards(1));
+            Assert.AreEqual(16, BlackjackShoe.GetMinimumOpeningCards(7));
+
+            // 1 deck (52 cards) with 2C (0), 2C invalid duplicate clamped safely, AS (51), and KS (43) in play
+            int[] inPlay = { 0, 51, 43 };
+            int[] rebuilt = BlackjackShoe.BuildRemainingShoeExcludingCards(1, inPlay, inPlay.Length);
+            Assert.AreEqual(49, rebuilt.Length);
+
+            int[] counts = new int[52];
+            for (int i = 0; i < rebuilt.Length; i++) counts[rebuilt[i]]++;
+            Assert.AreEqual(0, counts[0]);
+            Assert.AreEqual(0, counts[43]);
+            Assert.AreEqual(0, counts[51]);
+            for (int c = 1; c < 51; c++)
+            {
+                if (c == 43) continue;
+                Assert.AreEqual(1, counts[c], $"Expected 1 copy of card {c}");
+            }
+
+            // 2 decks with two copies of card 0 in play leaves 0 copies of card 0 and 102 total cards
+            int[] twoDeckInPlay = { 0, 0, 51 };
+            int[] rebuilt2 = BlackjackShoe.BuildRemainingShoeExcludingCards(2, twoDeckInPlay, twoDeckInPlay.Length);
+            Assert.AreEqual(101, rebuilt2.Length);
+            int[] counts2 = new int[52];
+            for (int i = 0; i < rebuilt2.Length; i++) counts2[rebuilt2[i]]++;
+            Assert.AreEqual(0, counts2[0]);
+            Assert.AreEqual(1, counts2[51]);
+            Assert.AreEqual(2, counts2[1]);
+        }
+
+        [Test]
+        public void TrueCountTruncation_NeverRoundsUpAcrossIntegerThresholds()
+        {
+            int[] classic = BlackjackRuleConfig.CreateClassicRules();
+
+            Assert.AreEqual(29, BlackjackShoe.TruncateTrueCountTenths(2.96f));
+            Assert.AreEqual(29, BlackjackShoe.TruncateTrueCountTenths(2.999f));
+            Assert.AreEqual(30, BlackjackShoe.TruncateTrueCountTenths(3.0f));
+            Assert.AreEqual(0, BlackjackShoe.TruncateTrueCountTenths(0.0f));
+            Assert.AreEqual(-9, BlackjackShoe.TruncateTrueCountTenths(-0.96f));
+            Assert.AreEqual(-10, BlackjackShoe.TruncateTrueCountTenths(-1.0f));
+            Assert.AreEqual(-10, BlackjackShoe.TruncateTrueCountTenths(-1.09f));
+
+            // Advisor threshold alignment: Insurance is NO at +2.99, YES at +3.0
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_INSURANCE_NO, BlackjackStrategyAdvisor.GetBestInsuranceAction(classic, 2.99f));
+            Assert.AreEqual(BlackjackStrategyAdvisor.ACTION_INSURANCE_YES, BlackjackStrategyAdvisor.GetBestInsuranceAction(classic, 3.0f));
+        }
+
         #endregion
     }
 }

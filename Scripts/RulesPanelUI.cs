@@ -163,7 +163,8 @@ namespace CentauriCore.Blackjack
 
             bool isOwner = GameController == null || Networking.IsOwner(GameController.gameObject);
             bool inHand = GameController != null && (GameController.localGameActive || GameController.GameActive);
-            bool canEdit = isOwner && !inHand;
+            bool settingsAllowed = GameController == null || GameController.CanChangeSettings;
+            bool canEdit = isOwner && !inHand && settingsAllowed;
 
             if (ActivePresetLabel != null)
             {

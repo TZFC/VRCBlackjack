@@ -23,6 +23,8 @@ namespace CentauriCore.Blackjack
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class ChipController : UdonSharpBehaviour
     {
+        public const int MAX_SEATS = 7;
+
         public bool UseChipSystem;
         public Controller[] BlackjackTables;
         [Space(20)]
@@ -37,6 +39,7 @@ namespace CentauriCore.Blackjack
         [HideInInspector] public bool isInGame;
 
         // Exact half-chip units (1 chip = 2 half-units) so 3:2 and surrender pay exact values.
+        // Indexed per (tableIndex, seatIndex) as flat array of size tableCount * MAX_SEATS.
         [HideInInspector] public int CurrentChipHalfUnits;
         [HideInInspector] public int[] CurrentBetHalfUnits;
 
@@ -52,15 +55,24 @@ namespace CentauriCore.Blackjack
             {
                 CurrentBet = new int[tableCount];
             }
-            if (CurrentBetHalfUnits == null || CurrentBetHalfUnits.Length != tableCount)
+            int expectedSlots = tableCount * MAX_SEATS;
+            if (CurrentBetHalfUnits == null || CurrentBetHalfUnits.Length != expectedSlots)
             {
-                CurrentBetHalfUnits = new int[tableCount];
+                CurrentBetHalfUnits = new int[expectedSlots];
             }
             if (CurrentChipHalfUnits == 0 && CurrentChipCount == 0 && StartingChips > 0)
             {
                 CurrentChipHalfUnits = StartingChips * 2;
                 CurrentChipCount = StartingChips;
             }
+        }
+
+        private int GetSlotIndex(int tableIndex, int seatIndex)
+        {
+            int tableCount = BlackjackTables != null ? BlackjackTables.Length : 0;
+            if (tableIndex < 0 || tableIndex >= tableCount) return -1;
+            if (seatIndex < 0 || seatIndex >= MAX_SEATS) return -1;
+            return tableIndex * MAX_SEATS + seatIndex;
         }
 
         private void Update()
@@ -76,10 +88,15 @@ namespace CentauriCore.Blackjack
             CurrentChipCount = CurrentChipHalfUnits / 2;
             if (CurrentBet != null && CurrentBetHalfUnits != null)
             {
-                int len = CurrentBet.Length < CurrentBetHalfUnits.Length ? CurrentBet.Length : CurrentBetHalfUnits.Length;
-                for (int i = 0; i < len; i++)
+                for (int t = 0; t < CurrentBet.Length; t++)
                 {
-                    CurrentBet[i] = CurrentBetHalfUnits[i] / 2;
+                    int tableSum = 0;
+                    int baseIdx = t * MAX_SEATS;
+                    for (int s = 0; s < MAX_SEATS && baseIdx + s < CurrentBetHalfUnits.Length; s++)
+                    {
+                        tableSum += CurrentBetHalfUnits[baseIdx + s];
+                    }
+                    CurrentBet[t] = tableSum / 2;
                 }
             }
         }
@@ -159,7 +176,12 @@ namespace CentauriCore.Blackjack
 
         public bool AddHalfChipsToBet(int tableIndex, int halfUnits)
         {
-            if (!AddHalfChipsToBetSilent(tableIndex, halfUnits))
+            return AddHalfChipsToBet(tableIndex, 0, halfUnits);
+        }
+
+        public bool AddHalfChipsToBet(int tableIndex, int seatIndex, int halfUnits)
+        {
+            if (!AddHalfChipsToBetSilent(tableIndex, seatIndex, halfUnits))
             {
                 return false;
             }
@@ -173,8 +195,14 @@ namespace CentauriCore.Blackjack
 
         public bool AddHalfChipsToBetSilent(int tableIndex, int halfUnits)
         {
+            return AddHalfChipsToBetSilent(tableIndex, 0, halfUnits);
+        }
+
+        public bool AddHalfChipsToBetSilent(int tableIndex, int seatIndex, int halfUnits)
+        {
             EnsureInitialized();
-            if (tableIndex < 0 || tableIndex >= CurrentBetHalfUnits.Length) return false;
+            int slot = GetSlotIndex(tableIndex, seatIndex);
+            if (slot < 0 || slot >= CurrentBetHalfUnits.Length) return false;
             if (halfUnits <= 0) return false;
 
             if (!CanAffordAdditionalHalfChips(halfUnits))
@@ -183,29 +211,40 @@ namespace CentauriCore.Blackjack
                 return false;
             }
 
-            CurrentBetHalfUnits[tableIndex] += halfUnits;
+            CurrentBetHalfUnits[slot] += halfUnits;
             SyncWholeChipDisplay();
             return true;
         }
 
         public void AddToBet(int tableIndex, int value)
         {
-            AddHalfChipsToBet(tableIndex, value * 2);
+            AddHalfChipsToBet(tableIndex, 0, value * 2);
+        }
+
+        public void AddToBet(int tableIndex, int seatIndex, int value)
+        {
+            AddHalfChipsToBet(tableIndex, seatIndex, value * 2);
         }
 
         public void TakeFromBet(int tableIndex, int value)
         {
+            TakeFromBet(tableIndex, 0, value);
+        }
+
+        public void TakeFromBet(int tableIndex, int seatIndex, int value)
+        {
             EnsureInitialized();
-            if (tableIndex < 0 || tableIndex >= CurrentBetHalfUnits.Length) return;
+            int slot = GetSlotIndex(tableIndex, seatIndex);
+            if (slot < 0 || slot >= CurrentBetHalfUnits.Length) return;
 
             int halfUnits = value * 2;
-            if (CurrentBetHalfUnits[tableIndex] - halfUnits < 0)
+            if (CurrentBetHalfUnits[slot] - halfUnits < 0)
             {
                 NotEnoughChips();
                 return;
             }
 
-            CurrentBetHalfUnits[tableIndex] -= halfUnits;
+            CurrentBetHalfUnits[slot] -= halfUnits;
             SyncWholeChipDisplay();
 
             if (Audio != null && AddToBetClip != null)
@@ -216,16 +255,28 @@ namespace CentauriCore.Blackjack
 
         public int GetBetHalfUnits(int tableIndex)
         {
+            return GetBetHalfUnits(tableIndex, 0);
+        }
+
+        public int GetBetHalfUnits(int tableIndex, int seatIndex)
+        {
             EnsureInitialized();
-            if (tableIndex < 0 || tableIndex >= CurrentBetHalfUnits.Length) return 0;
-            return CurrentBetHalfUnits[tableIndex];
+            int slot = GetSlotIndex(tableIndex, seatIndex);
+            if (slot < 0 || slot >= CurrentBetHalfUnits.Length) return 0;
+            return CurrentBetHalfUnits[slot];
         }
 
         public void ResetBet(int tableIndex)
         {
+            ResetBet(tableIndex, 0);
+        }
+
+        public void ResetBet(int tableIndex, int seatIndex)
+        {
             EnsureInitialized();
-            if (tableIndex < 0 || tableIndex >= CurrentBetHalfUnits.Length) return;
-            CurrentBetHalfUnits[tableIndex] = 0;
+            int slot = GetSlotIndex(tableIndex, seatIndex);
+            if (slot < 0 || slot >= CurrentBetHalfUnits.Length) return;
+            CurrentBetHalfUnits[slot] = 0;
             SyncWholeChipDisplay();
         }
 

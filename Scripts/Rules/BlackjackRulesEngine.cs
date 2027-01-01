@@ -389,11 +389,16 @@ namespace CentauriCore.Blackjack
 
         public static bool ShouldDealerDrawCards(bool anyLiveNonBjNonSurrenderedHand, bool anyNaturalBjHand, int[] rules)
         {
+            return ShouldDealerDrawCards(anyLiveNonBjNonSurrenderedHand, anyNaturalBjHand, false, rules);
+        }
+
+        public static bool ShouldDealerDrawCards(bool anyLiveNonBjNonSurrenderedHand, bool anyNaturalBjHand, bool anyInsuranceBet, int[] rules)
+        {
             if (anyLiveNonBjNonSurrenderedHand) return true;
 
-            // In ENHC / ENHC-OBO, if dealer only has 1 card and a player has Natural BJ,
-            // dealer must still draw their second card to check for a BJ push.
-            if (!DealerDealsHoleCardUpfront(rules) && anyNaturalBjHand)
+            // In ENHC / ENHC-OBO, if dealer only has 1 card and a player has Natural BJ
+            // or an active insurance bet, dealer must still draw their second card.
+            if (!DealerDealsHoleCardUpfront(rules) && (anyNaturalBjHand || anyInsuranceBet))
             {
                 return true;
             }
