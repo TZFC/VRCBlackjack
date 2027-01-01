@@ -119,6 +119,7 @@ namespace CentauriCore.Blackjack
         private int _dealCursor = 0;
         private VRCPlayerApi _localPlayer;
         private bool justReset = false;
+        private float _resetCooldownUntil;
         private bool _isResetting = false;
         private int _roundGen = 0;
         private int _pendingStartGen = 0;
@@ -1625,6 +1626,7 @@ namespace CentauriCore.Blackjack
         {
             if (justReset || !Networking.IsOwner(gameObject)) return;
             justReset = true;
+            _resetCooldownUntil = Time.time + 2f;
 
             SendCustomNetworkEvent(NetworkEventTarget.All, nameof(ResetTable));
             SendCustomEventDelayedSeconds(nameof(ResetReset), 2f);
@@ -1637,6 +1639,7 @@ namespace CentauriCore.Blackjack
 
         public void ResetReset()
         {
+            if (Time.time + 0.01f < _resetCooldownUntil) return;
             justReset = false;
         }
 

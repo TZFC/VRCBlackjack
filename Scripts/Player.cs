@@ -69,6 +69,7 @@ namespace CentauriCore.Blackjack
 
         private VRCPlayerApi _localPlayer;
         private bool justReleasedControl;
+        private float _releaseCooldownUntil;
         private ChipController ChipController;
         private bool CanBet = true;
         [HideInInspector] public bool myTurn = false;
@@ -703,6 +704,7 @@ namespace CentauriCore.Blackjack
         {
             if (justReleasedControl) return;
             justReleasedControl = true;
+            _releaseCooldownUntil = Time.time + 2f;
 
             ImInThis = false;
 
@@ -717,6 +719,7 @@ namespace CentauriCore.Blackjack
 
         public void ResetJustReleasedControl()
         {
+            if (Time.time + 0.01f < _releaseCooldownUntil) return;
             justReleasedControl = false;
         }
 

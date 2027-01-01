@@ -68,6 +68,8 @@ namespace CentauriCore.Blackjack
         private bool isOwner;
         private bool autoOff;
         private bool autoFullyOff;
+        private int _manualCanvasGen;
+        private int _scheduledManualCanvasGen;
 
 
         private void Start()
@@ -175,6 +177,8 @@ namespace CentauriCore.Blackjack
                 if (!autoOff)
                 {
                     autoOff = true;
+                    _manualCanvasGen++;
+                    _scheduledManualCanvasGen = _manualCanvasGen;
                     OwnerUI.SetActive(true);
                     SendCustomEventDelayedSeconds(nameof(SetLayerToMirrorReflection), 0.75f);
                 }
@@ -204,6 +208,7 @@ namespace CentauriCore.Blackjack
             {
                 autoFullyOff = false;
                 autoOff = false;
+                _manualCanvasGen++;
                 AutoCanvas.layer = 0;
                 AutoCanvasAnimator.SetBool("Active", true);
                 OwnerUI.SetActive(isOwner && !BlackjackController.ManualPlay && !gameState);
@@ -256,6 +261,7 @@ namespace CentauriCore.Blackjack
 
         public void SetLayerToMirrorReflection() // Used for delayed event to disable auto canvas
         {
+            if (BlackjackController == null || !BlackjackController.ManualPlay || !autoOff || _manualCanvasGen != _scheduledManualCanvasGen) return;
             AutoCanvas.layer = 18;
             autoFullyOff = true;
         }
